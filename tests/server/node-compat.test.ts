@@ -478,12 +478,13 @@ describe("Node HTTP/2 compat API", () => {
     const caught: unknown[] = [];
     const { socket, frames } = await compatClient((server) => {
       server.on("request", (_req, res) => {
-        for (const trailers of [
+        const invalidTrailers: Record<string, string>[] = [
           { "x-trailer": "a\nb" },
           { "x-trailer": " padded" },
           { connection: "close" },
           { ":status": "200" },
-        ]) {
+        ];
+        for (const trailers of invalidTrailers) {
           try {
             res.addTrailers(trailers);
           } catch (error) {

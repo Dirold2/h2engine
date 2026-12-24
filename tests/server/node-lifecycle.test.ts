@@ -222,7 +222,9 @@ describe("NodeHttp2Server lifecycle", () => {
       server.close((error) => resolve(error)),
     );
     expect(events).toEqual(referenceEvents);
-    expect(doubleError).toMatchObject({ code: referenceDoubleError!.code });
+    expect(doubleError as NodeJS.ErrnoException | undefined).toMatchObject({
+      code: (referenceDoubleError as NodeJS.ErrnoException).code,
+    });
   });
 
   it("uses the same lifecycle model over TLS", async () => {

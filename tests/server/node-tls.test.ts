@@ -220,7 +220,8 @@ describe("Node HTTP/2 server TLS + ALPN", () => {
     });
     server.on("request", (req, res) => {
       const peer = (req.socket as TLSSocket).getPeerCertificate();
-      res.end(peer.subject?.CN ?? "none");
+      const cn = peer.subject?.CN;
+      res.end(Array.isArray(cn) ? (cn[0] ?? "none") : (cn ?? "none"));
     });
     const address = await server.listen();
     cleanups.push(async () => { await server.close(); });

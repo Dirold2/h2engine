@@ -203,11 +203,11 @@ describe("Node response path", () => {
     const second = new Uint8Array(16_000).fill(0x22);
     let count = 0;
     let firstCallback: (() => void) | undefined;
-    const { socket, frames, server } = await client({ onRequest(req, conn) {
+    const { socket, frames } = await client({ onRequest(req, conn) {
       const body = count++ === 0 ? first : second;
       const socket = (conn as unknown as { socket: import("node:net").Socket }).socket;
-      const original = socket.write.bind(socket);
-      socket.write = ((chunk: unknown, cb?: () => void) => {
+      const original = socket.write.bind(socket) as (...args: unknown[]) => boolean;
+      socket.write = ((chunk: Buffer | Uint8Array, cb?: () => void) => {
         if (count === 1 && cb) firstCallback = cb;
         return original(chunk, cb);
       }) as typeof socket.write;

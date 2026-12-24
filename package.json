@@ -1,6 +1,6 @@
 {
   "name": "h2engine",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Lightweight, runtime-independent HTTP/2 protocol engine",
   "keywords": [
     "h2",

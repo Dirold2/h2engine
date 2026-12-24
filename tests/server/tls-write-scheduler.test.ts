@@ -49,7 +49,7 @@ class FakeTlsSocket extends EventEmitter {
 }
 
 function clientHeaders(streamId: number, encoder: HpackEncoder): Buffer {
-  return encodeFrame({
+  return Buffer.from(encodeFrame({
     type: 1,
     streamId,
     flags: 0x5,
@@ -58,7 +58,7 @@ function clientHeaders(streamId: number, encoder: HpackEncoder): Buffer {
       { name: ":scheme", value: "http" },
       { name: ":path", value: "/" },
     ]),
-  });
+  }));
 }
 
 function responseBytes(body: Uint8Array): Uint8Array {
@@ -90,7 +90,7 @@ describe("WP7 Block 1 — unified outbound write serialization", () => {
 
     socket.blocked = true;
     const bodies: Uint8Array[] = [];
-    for (let i = 0; i < streams; i++) bodies.push(new Uint8Array(bodySize, i + 1));
+    for (let i = 0; i < streams; i++) bodies.push(new Uint8Array(bodySize).fill(i + 1));
     const pending = Array.from({ length: streams }, (_, i) => i);
     let rejected = 0;
 
@@ -190,7 +190,7 @@ describe("WP7 Block 1 — unified outbound write serialization", () => {
 
     // One coalesced 64 KiB write saturates the initial connection window.
     socket.blocked = true;
-    connection.sendResponse(1, 200, new Uint8Array(64 * 1024, 1));
+    connection.sendResponse(1, 200, new Uint8Array(64 * 1024).fill(1));
     // RST stream 1 before any drain, then unlock writes and grant credit.
     push(Buffer.from(encodeFrame(encodeRstStream(1, Http2ErrorCode.CANCEL))));
     socket.drain();
@@ -209,7 +209,7 @@ describe("WP7 Block 1 — unified outbound write serialization", () => {
     expect(stream3Data).toBe(0);
 
     // Sibling stream 3 must still be able to send its full body.
-    connection.sendResponse(3, 200, new Uint8Array(4096, 3));
+    connection.sendResponse(3, 200, new Uint8Array(4096).fill(3));
     let sibling = 0;
     for (const chunk of socket.written.splice(0)) {
       for (const frame of decoder.push(chunk)) {

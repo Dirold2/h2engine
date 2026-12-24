@@ -61,7 +61,8 @@ function data(streamId: number, payload: Uint8Array, flags = 0) {
 /** Counts outbound socket.write() calls and the bytes in each, without touching buffers. */
 function instrumentWrites(server: NodeHttp2Server): { writes: number; bytes: number[] } {
   const state = { writes: 0, bytes: [] as number[] };
-  for (const connection of server.connections) {
+  const connections = (server as unknown as { connections: Iterable<unknown> }).connections;
+  for (const connection of connections) {
     const socket = (connection as unknown as { socket: Socket }).socket;
     const originalWrite = socket.write.bind(socket) as unknown as (...args: unknown[]) => boolean;
     socket.write = ((chunk: unknown, ...args: unknown[]) => {
