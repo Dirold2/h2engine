@@ -1,0 +1,41 @@
+# Environment and execution rules
+
+1. Use Container Use Environments for repository file, code, and shell operations
+   when the required Environment tools are available in the current agent session.
+2. At task start, check tool availability once. Do not repeatedly search for,
+   initialize, or recreate the same Environment after a confirmed failure.
+3. If Environment tools are unavailable, or Environment creation fails twice,
+   STOP. Report the exact tool/error and ask the user how to proceed. Do not
+   silently switch to another execution mechanism.
+4. Never use the git CLI through `environment_run_cmd`. Use the Environment's
+   supported Git operations. Do not modify `.git` directly.
+5. Run `container-use log <env_id>` and `container-use checkout <env_id>` only
+   when a valid `<env_id>` exists and those commands are available/applicable.
+   If either command is unavailable or fails, report that fact; do not retry
+   indefinitely and do not claim the work is inaccessible without evidence.
+6. Never claim a command, Environment, test, or subagent succeeded unless its
+   execution and result are confirmed. Record the command, exit status, and
+   duration where available.
+
+# Anti-loop rules
+
+7. Maximum two attempts for the same failed operation. After the second failure,
+   stop and report the exact failure, diagnostics, and the next decision needed.
+8. Do not restart a completed or failed implementation phase without new,
+   reproducible technical evidence.
+9. Do not revise an approved architecture repeatedly. One revision is allowed
+   only when new evidence invalidates an explicit invariant; explain the evidence
+   and request approval before changing scope again.
+10. Do not launch replacement subagents merely because an existing agent is slow.
+    Check its actual status first. Never run two agents implementing the same patch.
+11. Keep one implementation owner per patch. Other agents may perform read-only
+    audits or test reviews unless the user explicitly authorizes otherwise.
+12. Work in small, reviewable blocks. After each block, show the diff, run the
+    focused test, and report the actual result before continuing. A failed gate
+    blocks the next implementation block.
+13. If the same test or command fails twice for the same reason, stop. Do not
+    change unrelated code, broaden scope, or restart the workflow to hide the failure.
+14. A plan, code inspection, or subagent recommendation is not implementation
+    evidence. Completion requires the agreed tests and validation results.
+15. No commits, tags, releases, or destructive cleanup without explicit user
+    authorization. Preserve unrelated work and audit artifacts.

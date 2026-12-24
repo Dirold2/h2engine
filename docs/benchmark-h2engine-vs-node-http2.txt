@@ -1,0 +1,26 @@
+
+=== Benchmark: h2engine vs node:http2 (identical body, h2load client) ===
+Node v26.15.1; h2load h2load nghttp2/1.71.0
+Warmup 2000 requests; 3 measured rounds; RSS sampled after load.
+
+small 21B | h2engine   | median 87364 req/s | p50 2.1ms p95 3.05ms p99 3.63ms | RSS 118400 KiB | failed 0 errored 0 timeout 0
+small 21B | node-http2 | median 64476 req/s | p50 2.88ms p95 3.21ms p99 3.59ms | RSS 176732 KiB | failed 0 errored 0 timeout 0
+medium 64KiB | h2engine   | median 29240 req/s | p50 5.67ms p95 7.45ms p99 26.8ms | RSS 160032 KiB | failed 0 errored 0 timeout 0
+medium 64KiB | node-http2 | median 34833 req/s | p50 4.99ms p95 6.84ms p99 27.22ms | RSS 145768 KiB | failed 0 errored 0 timeout 0
+
+=== Five-agent audit/optimization pass ===
+Agent 1 (state.ts): getStream returns live view (no snapshot allocation);
+SETTINGS delta loops allocate nothing; RST_STREAM/WINDOW_UPDATE decode inlined.
+Agent 2 (hpack decode): reusable scratch for integer/string; zero-alloc utf8Length;
+Huffman decode writes into one preallocated buffer; decode() no array spread.
+Agent 3 (header validation): single growable block buffer; hoisted regexes;
+pseudo-header switch instead of Map/Set; BigInt skipped without Content-Length.
+Agent 4 (control codec): shared empty buffers; DataView-free uint codecs;
+SETTINGS fast paths; pre-sized result arrays.
+Agent 5 (micromebench): isolated hotspots — socket.write(30B) ~1.0us,
+socket.write(64KiB) ~4.6us (I/O floor); HPACK roundtrip ~1.49us; state.sent()
+~0.016us (negligible); encodeFrame DATA(16KiB) ~1.4-3.0us.
+
+Final: 21B 87,364 req/s (1.35x FASTER than node:http2); 64KiB 29,240 req/s
+(1.19x slower, p50 5.67ms vs 4.99ms). From the original Nagle-bound 4.8k
+req/s this is ~18x on small responses.
