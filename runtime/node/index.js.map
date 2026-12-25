@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "sources": ["../../../src/runtime/node/index.ts"],
+  "sourcesContent": ["export type { DecodedHeaderBlock } from \"../../connection/header-block.js\";\nexport { NodeHttp2Connection } from \"./connection.js\";\nexport type {\n  Http2SessionGoawayPayload,\n  Http2SessionPingPayload,\n  Http2SessionSettings,\n  Http2SessionState,\n  NodeHttp2ConnectionEventMap,\n  NodeHttp2ConnectionOptions,\n  NodeHttp2Request,\n  NodeHttp2ResponseOptions,\n} from \"./connection.js\";\nexport { NodeHttp2Server } from \"./server.js\";\nexport type {\n  NodeHttp2Address,\n  NodeHttp2ListenOptions,\n  NodeHttp2ServerEventMap,\n  NodeHttp2ServerOptions,\n  NodeHttp2ServerStatus,\n  NodeHttp2TlsOptions,\n} from \"./server.js\";\nexport { Http2ServerRequest, Http2ServerResponse } from \"./compat.js\";\n"],
+  "mappings": "aACA,OAAS,wBAA2B,kBAWpC,OAAS,oBAAuB,cAShC,OAAS,mBAAoB,wBAA2B",
+  "names": []
+}

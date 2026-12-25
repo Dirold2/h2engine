@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "sources": ["../src/constants.ts"],
+  "sourcesContent": ["/** The 24-byte client connection preface defined by RFC 9113. */\nexport const HTTP2_CONNECTION_PREFACE = new Uint8Array([\n  0x50, 0x52, 0x49, 0x20, 0x2a, 0x20, 0x48, 0x54, 0x54, 0x50, 0x2f, 0x32, 0x2e, 0x30, 0x0d, 0x0a,\n  0x0d, 0x0a, 0x53, 0x4d, 0x0d, 0x0a, 0x0d, 0x0a,\n]);\n\n/** The maximum frame payload size before peer settings are applied. */\nexport const DEFAULT_MAX_FRAME_SIZE = 16_384;\n\n/** The maximum frame payload size allowed by HTTP/2. */\nexport const MAX_ALLOWED_FRAME_SIZE = 16_777_215;\n\n/** The HTTP/2 frame header is always nine octets long. */\nexport const FRAME_HEADER_SIZE = 9;\n\n/** The maximum valid HTTP/2 stream identifier. */\nexport const MAX_STREAM_ID = 0x7fff_ffff;\n\n/** The maximum valid HTTP/2 flow-control window. */\nexport const MAX_WINDOW_SIZE = 0x7fff_ffff;\n"],
+  "mappings": "aACO,aAAM,yBAA2B,IAAI,WAAW,CACrD,GAAM,GAAM,GAAM,GAAM,GAAM,GAAM,GAAM,GAAM,GAAM,GAAM,GAAM,GAAM,GAAM,GAAM,GAAM,GAC1F,GAAM,GAAM,GAAM,GAAM,GAAM,GAAM,GAAM,GAC3C,EAGY,uBAAyB,MAGzB,uBAAyB,SAGzB,kBAAoB,EAGpB,cAAgB,WAGhB,gBAAkB",
+  "names": []
+}

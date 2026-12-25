@@ -1,5 +1,1 @@
 node_modules/
-.perf-audit/
-dist/
-*.zip
-*.log

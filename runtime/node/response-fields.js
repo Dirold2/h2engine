@@ -1,0 +1,2 @@
+"use strict";const t=/^[!#$%&'*+.^_`|~0-9a-z-]+$/,o=/[\x00-\x08\x0a-\x1f\x7f]/,s=/^[ \t]|[ \t]$/,i=new Set(["connection","keep-alive","proxy-connection","transfer-encoding","upgrade"]);export function isValidResponseFieldName(e){return t.test(e)&&!i.has(e)}export function isValidResponseFieldValue(e){return!o.test(e)&&!s.test(e)}export function validateResponseFields(e){for(const n of e)if(!isValidResponseFieldName(n.name)||!isValidResponseFieldValue(n.value))throw new RangeError("Invalid response header field")}
+//# sourceMappingURL=response-fields.js.map
