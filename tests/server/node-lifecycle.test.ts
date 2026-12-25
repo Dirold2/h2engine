@@ -72,11 +72,19 @@ describe("NodeHttp2Server lifecycle", () => {
 
   it("supports Node-style listen(port, host, callback) and listen(options, callback)", async () => {
     const server = new NodeHttp2Server({ port: 0, host: "127.0.0.1" });
-    cleanups.push(async () => { if (!server.closed) await server.close(); });
+    cleanups.push(async () => {
+      if (!server.closed) await server.close();
+    });
     let listeningEvents = 0;
     let callbackCalls = 0;
-    server.on("listening", () => { listeningEvents += 1; });
-    expect(server.listen(0, "127.0.0.1", () => { callbackCalls += 1; })).toBe(server);
+    server.on("listening", () => {
+      listeningEvents += 1;
+    });
+    expect(
+      server.listen(0, "127.0.0.1", () => {
+        callbackCalls += 1;
+      }),
+    ).toBe(server);
     await wait(() => server.listening);
     expect(callbackCalls).toBe(1);
     expect(listeningEvents).toBe(1);
@@ -84,7 +92,11 @@ describe("NodeHttp2Server lifecycle", () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     expect(server.closed).toBe(true);
 
-    expect(server.listen({ port: 0, host: "127.0.0.1" }, () => { callbackCalls += 1; })).toBe(server);
+    expect(
+      server.listen({ port: 0, host: "127.0.0.1" }, () => {
+        callbackCalls += 1;
+      }),
+    ).toBe(server);
     await wait(() => server.listening);
     expect(callbackCalls).toBe(2);
     expect(listeningEvents).toBe(2);
@@ -95,22 +107,30 @@ describe("NodeHttp2Server lifecycle", () => {
   it("rejects repeated listen() with ERR_SERVER_ALREADY_LISTEN", async () => {
     const server = new NodeHttp2Server({ port: 0, host: "127.0.0.1" });
     await server.listen();
-    cleanups.push(async () => { await server.close(); });
+    cleanups.push(async () => {
+      await server.close();
+    });
     await expect(server.listen()).rejects.toMatchObject({ code: "ERR_SERVER_ALREADY_LISTEN" });
-    expect(() => server.listen(0)).toThrowError(expect.objectContaining({ code: "ERR_SERVER_ALREADY_LISTEN" }));
+    expect(() => server.listen(0)).toThrowError(
+      expect.objectContaining({ code: "ERR_SERVER_ALREADY_LISTEN" }),
+    );
     expect(server.listening).toBe(true);
   });
 
   it("reports EADDRINUSE via error event, onError and rejected listen()", async () => {
     const first = new NodeHttp2Server({ port: 0, host: "127.0.0.1" });
     const address = await first.listen();
-    cleanups.push(async () => { await first.close(); });
+    cleanups.push(async () => {
+      await first.close();
+    });
     const errors: Error[] = [];
     const optionErrors: Error[] = [];
     const second = new NodeHttp2Server({
       port: address.port,
       host: "127.0.0.1",
-      onError(error) { optionErrors.push(error); },
+      onError(error) {
+        optionErrors.push(error);
+      },
     });
     second.on("error", (error) => errors.push(error));
     await expect(second.listen()).rejects.toMatchObject({ code: "EADDRINUSE" });
@@ -135,15 +155,21 @@ describe("NodeHttp2Server lifecycle", () => {
     const frames: Http2Frame[] = [];
     socket.on("data", (chunk: Buffer) => frames.push(...decoder.push(chunk)));
     socket.on("error", () => {});
-    cleanups.push(async () => { socket.destroy(); });
-    await new Promise<void>((resolve) => { socket.once("connect", resolve); });
+    cleanups.push(async () => {
+      socket.destroy();
+    });
+    await new Promise<void>((resolve) => {
+      socket.once("connect", resolve);
+    });
     socket.write(HTTP2_CONNECTION_PREFACE);
     socket.write(encodeFrame(encodeSettings([])));
     socket.write(headersFrame(1));
     await wait(() => frames.some((f) => f.type === Http2FrameType.SETTINGS && (f.flags & 1) !== 0));
 
     let closeResolved = false;
-    const closing = server.close().then(() => { closeResolved = true; });
+    const closing = server.close().then(() => {
+      closeResolved = true;
+    });
     expect(server.status).toBe("closing");
     await wait(() => frames.some((f) => f.type === Http2FrameType.GOAWAY));
     expect(decodeGoaway(frames.find((f) => f.type === Http2FrameType.GOAWAY)!).errorCode).toBe(0);
@@ -159,7 +185,11 @@ describe("NodeHttp2Server lifecycle", () => {
     const server = new NodeHttp2Server({ port: 0, host: "127.0.0.1" });
     await server.listen();
     let callbacks = 0;
-    expect(server.close(() => { callbacks += 1; })).toBe(server);
+    expect(
+      server.close(() => {
+        callbacks += 1;
+      }),
+    ).toBe(server);
     const second = server.close();
     const third = server.close();
     expect(second).toBe(third);
@@ -182,13 +212,20 @@ describe("NodeHttp2Server lifecycle", () => {
     const frames: Http2Frame[] = [];
     socket.on("data", (chunk: Buffer) => frames.push(...new FrameDecoder().push(chunk)));
     socket.on("error", () => {});
-    cleanups.push(async () => { socket.destroy(); await server.close(); });
-    await new Promise<void>((resolve) => { socket.once("connect", resolve); });
+    cleanups.push(async () => {
+      socket.destroy();
+      await server.close();
+    });
+    await new Promise<void>((resolve) => {
+      socket.once("connect", resolve);
+    });
     socket.write(HTTP2_CONNECTION_PREFACE);
     socket.write(encodeFrame(encodeSettings([])));
     socket.write(headersFrame(1));
     await wait(() => frames.some((f) => f.type === Http2FrameType.SETTINGS && (f.flags & 1) !== 0));
-    session = (server as unknown as { connections: Set<typeof session> }).connections.values().next().value;
+    session = (server as unknown as { connections: Set<typeof session> }).connections
+      .values()
+      .next().value;
     expect(session).toBeDefined();
     session!.goaway();
     await wait(() => frames.some((f) => f.type === Http2FrameType.GOAWAY));
@@ -251,7 +288,9 @@ describe("NodeHttp2Server lifecycle", () => {
     const frames: Http2Frame[] = [];
     socket.on("data", (chunk: Buffer) => frames.push(...new FrameDecoder().push(chunk)));
     socket.on("error", () => {});
-    cleanups.push(async () => { (socket as TLSSocket).destroy(); });
+    cleanups.push(async () => {
+      (socket as TLSSocket).destroy();
+    });
     await new Promise<void>((resolve, reject) => {
       socket.once("secureConnect", resolve);
       socket.once("error", reject);
@@ -285,7 +324,10 @@ describe("NodeHttp2Server lifecycle", () => {
     });
     const address = await server.listen();
     const socket = connectTcp(address.port, address.address);
-    cleanups.push(async () => { socket.destroy(); await server.close(); });
+    cleanups.push(async () => {
+      socket.destroy();
+      await server.close();
+    });
     const frames: Http2Frame[] = [];
     socket.on("data", (chunk: Buffer) => frames.push(...new FrameDecoder().push(chunk)));
     socket.on("error", () => {});
@@ -295,25 +337,31 @@ describe("NodeHttp2Server lifecycle", () => {
     });
     socket.write(HTTP2_CONNECTION_PREFACE);
     socket.write(encodeFrame(encodeSettings([])));
-    socket.write(encodeFrame({
-      type: Http2FrameType.HEADERS,
-      streamId: 1,
-      flags: 4,
-      payload: new HpackEncoder().encode([
-        { name: ":method", value: "POST" },
-        { name: ":scheme", value: "http" },
-        { name: ":path", value: "/" },
-        { name: ":authority", value: "localhost" },
-      ]),
-    }));
-    socket.write(encodeFrame({
-      type: Http2FrameType.DATA,
-      streamId: 1,
-      flags: 0,
-      payload: new TextEncoder().encode("body"),
-    }));
+    socket.write(
+      encodeFrame({
+        type: Http2FrameType.HEADERS,
+        streamId: 1,
+        flags: 4,
+        payload: new HpackEncoder().encode([
+          { name: ":method", value: "POST" },
+          { name: ":scheme", value: "http" },
+          { name: ":path", value: "/" },
+          { name: ":authority", value: "localhost" },
+        ]),
+      }),
+    );
+    socket.write(
+      encodeFrame({
+        type: Http2FrameType.DATA,
+        streamId: 1,
+        flags: 0,
+        payload: new TextEncoder().encode("body"),
+      }),
+    );
     await wait(() => {
-      const bodies = (target as unknown as { requestBodies?: Map<number, { bufferedBytes: number }> })?.requestBodies;
+      const bodies = (
+        target as unknown as { requestBodies?: Map<number, { bufferedBytes: number }> }
+      )?.requestBodies;
       return bodies?.get(1)?.bufferedBytes === 4;
     });
     const before = frames.length;

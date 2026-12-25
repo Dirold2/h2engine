@@ -22,7 +22,7 @@ Seven independent subagents analysed CPU paths, allocations, frame engine, HPACK
 4. **HPACK decode work** (`utf8Length` rescans, Huffman bit-by-bit traversal), which is measurable but secondary;
 5. **I/O-level inefficiencies** on paths not exercised by the simple GET benchmark (two WINDOW_UPDATE writes per inbound DATA frame, no cross-frame write batching, `flushResponses`/`finishDrainIfIdle` called twice per request).
 
-The largest *measured* end-to-end gap versus `node:http2` is on 64 KiB responses: 29,240 vs 34,833 req/s (1.19x). On 21-byte responses h2engine is **1.35x faster** (87,364 vs 64,476 req/s). A 10x further improvement cannot come from micro-optimising the state machine; it is bounded by the socket I/O floor (~1.0 µs per 30 B write, ~4.6 µs per 64 KiB write).
+The largest _measured_ end-to-end gap versus `node:http2` is on 64 KiB responses: 29,240 vs 34,833 req/s (1.19x). On 21-byte responses h2engine is **1.35x faster** (87,364 vs 64,476 req/s). A 10x further improvement cannot come from micro-optimising the state machine; it is bounded by the socket I/O floor (~1.0 µs per 30 B write, ~4.6 µs per 64 KiB write).
 
 ---
 
@@ -45,6 +45,7 @@ Runtime-independent layers: `src/connection/*`, `src/frame/*`, `src/hpack/*`, `s
 Node adapter: `src/runtime/node/*`. Benchmarks: `benchmarks/`. Tests: `tests/` (22 files, 342 tests).
 
 Key design facts relevant to performance:
+
 - One HPACK encoder/decoder per connection (stateful, must stay synchronized).
 - Frames returned by `FrameDecoder.push` are **owned copies** — required because the adapter queues them and the socket `Buffer` may be reused.
 - `sendResponse` documents that body bytes are copied; the caller's buffer is never retained.
@@ -55,18 +56,19 @@ Key design facts relevant to performance:
 
 ## 3. Environment & Benchmark Methodology
 
-| Item | Value |
-|---|---|
-| OS | Linux dirold2 7.3.9-zen1-1-zen, x86_64 |
-| CPU | Intel Core i5-8600K @ 3.60GHz, 6 logical CPUs |
-| RAM | 15 GiB total (≈2.4 GiB available during runs) |
-| Node.js | v26.15.1 |
-| Bun | 1.4.5 |
+| Item            | Value                                                 |
+| --------------- | ----------------------------------------------------- |
+| OS              | Linux dirold2 7.3.9-zen1-1-zen, x86_64                |
+| CPU             | Intel Core i5-8600K @ 3.60GHz, 6 logical CPUs         |
+| RAM             | 15 GiB total (≈2.4 GiB available during runs)         |
+| Node.js         | v26.15.1                                              |
+| Bun             | 1.4.5                                                 |
 | h2load / nghttp | nghttp2 1.71.0 (`/usr/bin/h2load`, `/usr/bin/nghttp`) |
-| Profiler | Node built-in `--cpu-prof`, `--heap-prof` |
-| `perf` | not available on PATH |
+| Profiler        | Node built-in `--cpu-prof`, `--heap-prof`             |
+| `perf`          | not available on PATH                                 |
 
 **Methodology**
+
 - Servers: `benchmarks/servers/h2engine.ts` and `benchmarks/servers/node-http2.ts` — identical 21 B / 64 KiB response bodies, no per-frame logging. h2engine server has `TCP_NODELAY` enabled by the adapter.
 - Client: standalone `h2load`, 20 clients × 10 streams, 2,000-request warmup, 3 measured rounds, median reported.
 - Profiling runs were **separate** from clean benchmark runs. Profile server was started with `--cpu-prof --heap-prof`, profiled for one 20,000-request (21 B) / 4,000-request (64 KiB) run, then stopped with a clean `process.exit(0)` via `SIGUSR2` so profiles flushed.
@@ -74,6 +76,7 @@ Key design facts relevant to performance:
 - Raw artifacts: `.perf-audit/h2load-*.txt`, `.perf-audit/profiling-summary.txt`, `.perf-audit/parsed-profiles.md`, `.perf-audit/cpu-*/`, `.perf-audit/heap-*/`.
 
 **Limitations**
+
 - Heap sampler output is dominated by startup (tsx module loading, Huffman table construction) because the measured runs are short; it does **not** give a reliable steady-state allocation breakdown. Allocation evidence below therefore combines static per-request/per-frame counts, CPU GC time, and RSS delta.
 - CPU profile has ~400 samples per workload (≈250 ms of sampling); percentages are directional, not high-precision.
 
@@ -83,32 +86,32 @@ Key design facts relevant to performance:
 
 Clean benchmark run (recorded in `docs/benchmark-h2engine-vs-node-http2.txt`):
 
-| Workload | Engine | Median req/s | p50 | p95 | p99 | RSS |
-|---|---|---:|---:|---:|---:|---:|
-| 21 B response | h2engine | **87,364** | 2.10 ms | 3.05 ms | 3.63 ms | 118 MiB |
-| 21 B response | node:http2 | 64,476 | 2.88 ms | 3.21 ms | 3.59 ms | 177 MiB |
-| 64 KiB response | h2engine | 29,240 | 5.67 ms | 7.45 ms | 26.8 ms | 160 MiB |
-| 64 KiB response | node:http2 | 34,833 | 4.99 ms | 6.84 ms | 27.22 ms | 146 MiB |
+| Workload        | Engine     | Median req/s |     p50 |     p95 |      p99 |     RSS |
+| --------------- | ---------- | -----------: | ------: | ------: | -------: | ------: |
+| 21 B response   | h2engine   |   **87,364** | 2.10 ms | 3.05 ms |  3.63 ms | 118 MiB |
+| 21 B response   | node:http2 |       64,476 | 2.88 ms | 3.21 ms |  3.59 ms | 177 MiB |
+| 64 KiB response | h2engine   |       29,240 | 5.67 ms | 7.45 ms |  26.8 ms | 160 MiB |
+| 64 KiB response | node:http2 |       34,833 | 4.99 ms | 6.84 ms | 27.22 ms | 146 MiB |
 
 Profiling run (separate, with profiler overhead):
 
-| Workload | req/s | RSS before → after | p50 | p95 | p99 | GC self CPU |
-|---|---:|---:|---:|---:|---:|---:|
-| 21 B | 77,949 | 91,512 → 102,300 KiB | 2.41 ms | 3.12 ms | 3.78 ms | 2.4% |
-| 64 KiB | 26,853 | 147,120 → 171,796 KiB | 5.31 ms | 12.13 ms | 40.67 ms | 5.6% |
+| Workload |  req/s |    RSS before → after |     p50 |      p95 |      p99 | GC self CPU |
+| -------- | -----: | --------------------: | ------: | -------: | -------: | ----------: |
+| 21 B     | 77,949 |  91,512 → 102,300 KiB | 2.41 ms |  3.12 ms |  3.78 ms |        2.4% |
+| 64 KiB   | 26,853 | 147,120 → 171,796 KiB | 5.31 ms | 12.13 ms | 40.67 ms |        5.6% |
 
 Microbench (`benchmarks/microbench.mjs`, Node v26.15.1):
 
-| Operation | µs/op | ops/sec |
-|---|---:|---:|
-| `encodeFrame` HEADERS (9 B payload) | 0.064 | 15.5 M |
-| `encodeFrame` DATA (16 KiB) | 1.39 (1.4–3.0 range) | 718 k |
-| `HpackEncoder.encode(:status 200)` | 0.080 | 12.5 M |
-| `HpackDecoder.decode(0x88)` | 0.064 | 15.6 M |
-| `Http2ConnectionState.sent(DATA 64 B)` | 0.016 | 63 M |
-| HPACK roundtrip (6 request headers) | 1.49 | 672 k |
-| `net.Socket.write(30 B)` | 1.07 | 937 k |
-| `net.Socket.write(64 KiB)` | 4.65 | 215 k |
+| Operation                              |                µs/op | ops/sec |
+| -------------------------------------- | -------------------: | ------: |
+| `encodeFrame` HEADERS (9 B payload)    |                0.064 |  15.5 M |
+| `encodeFrame` DATA (16 KiB)            | 1.39 (1.4–3.0 range) |   718 k |
+| `HpackEncoder.encode(:status 200)`     |                0.080 |  12.5 M |
+| `HpackDecoder.decode(0x88)`            |                0.064 |  15.6 M |
+| `Http2ConnectionState.sent(DATA 64 B)` |                0.016 |    63 M |
+| HPACK roundtrip (6 request headers)    |                 1.49 |   672 k |
+| `net.Socket.write(30 B)`               |                 1.07 |   937 k |
+| `net.Socket.write(64 KiB)`             |                 4.65 |   215 k |
 
 ---
 
@@ -116,22 +119,23 @@ Microbench (`benchmarks/microbench.mjs`, Node v26.15.1):
 
 Top self-time functions (from `.perf-audit/parsed-profiles.md`):
 
-| Function | 21 B self % | 64 KiB self % | Interpretation |
-|---|---:|---:|---|
-| `writeBuffer` (native socket write) | 29.5% | 28.8% | I/O floor; cannot be removed |
-| `(idle)` | 15.0% | 9.1% | client/loop wait, not engine work |
-| `trySendCoalescedResponse` (`connection.ts`) | 2.1% | **12.0%** | response assembly grows with body size |
-| `writeFrameInto` (`codec.ts`) | 0.9% | **6.0%** | per-frame payload memcpy |
-| `(garbage collector)` | 2.4% | **5.6%** | allocation pressure scales with body |
-| `validateHeadersPayload` (`state.ts`) | 2.8% | 1.4% | duplicate validation on inbound HEADERS |
-| `validateFields` + `validateRequestHeaders` (`request-headers.ts`) | 4.7% combined | 1.6% combined | regex-heavy per-field validation |
-| `writeEncodedFrame` (`connection.ts`) | 2.3% | <1% | Buffer wrapper + write per call |
-| `header-block.receive` | 1.9% | 1.3% | block accumulation + decode |
-| `utf8Length` (`string.ts`) | 1.4% | <1% | rescans header strings |
-| `trackClosedStream` (`state.ts`) | 1.0% | <1% | FIFO `shift()` on close |
-| `decodeFrameHeader` (`codec.ts`) | <1% | 1.2% | per-frame DataView |
+| Function                                                           |   21 B self % | 64 KiB self % | Interpretation                          |
+| ------------------------------------------------------------------ | ------------: | ------------: | --------------------------------------- |
+| `writeBuffer` (native socket write)                                |         29.5% |         28.8% | I/O floor; cannot be removed            |
+| `(idle)`                                                           |         15.0% |          9.1% | client/loop wait, not engine work       |
+| `trySendCoalescedResponse` (`connection.ts`)                       |          2.1% |     **12.0%** | response assembly grows with body size  |
+| `writeFrameInto` (`codec.ts`)                                      |          0.9% |      **6.0%** | per-frame payload memcpy                |
+| `(garbage collector)`                                              |          2.4% |      **5.6%** | allocation pressure scales with body    |
+| `validateHeadersPayload` (`state.ts`)                              |          2.8% |          1.4% | duplicate validation on inbound HEADERS |
+| `validateFields` + `validateRequestHeaders` (`request-headers.ts`) | 4.7% combined | 1.6% combined | regex-heavy per-field validation        |
+| `writeEncodedFrame` (`connection.ts`)                              |          2.3% |           <1% | Buffer wrapper + write per call         |
+| `header-block.receive`                                             |          1.9% |          1.3% | block accumulation + decode             |
+| `utf8Length` (`string.ts`)                                         |          1.4% |           <1% | rescans header strings                  |
+| `trackClosedStream` (`state.ts`)                                   |          1.0% |           <1% | FIFO `shift()` on close                 |
+| `decodeFrameHeader` (`codec.ts`)                                   |           <1% |          1.2% | per-frame DataView                      |
 
 **Hot call paths**
+
 - 64 KiB response: `onRequest` → `sendResponse` → `trySendCoalescedResponse` (12%) → `writeFrameInto` (6%) → `writeEncodedFrame` → `writeBuffer` (29%).
 - Inbound request: `handleData` → `FrameDecoder.push` → `handleFrame` → `validateHeadersPayload` + `header-block.receive` + `validateFields` → callbacks.
 
@@ -142,6 +146,7 @@ CPU utilisation: single Node process; server thread stays near 100% of one core 
 ## 6. Memory & Allocation Analysis
 
 Measured directly:
+
 - RSS 21 B: 91.5 → 102.3 MiB during profiling run; clean run ~118 MiB.
 - RSS 64 KiB: 147.1 → 171.8 MiB during profiling run; clean run ~160 MiB.
 - GC self CPU: 2.4% (21 B) vs 5.6% (64 KiB) — allocation pressure roughly doubles with large bodies.
@@ -149,17 +154,17 @@ Measured directly:
 
 Static per-operation allocation counts (from agent reports, cross-checked against source):
 
-| Source | Per | Allocation estimate |
-|---|---|---|
-| `trySendCoalescedResponse` combined buffer | response | 1 × `Uint8Array` (40 B for 21 B body, 65,582 B for 64 KiB) + full body `set` copy + `Buffer` wrapper |
-| `FrameDecoder.push` payload | inbound frame | 1 × `Uint8Array(len)` + copy, 1 `FrameHeader`, 1 `DataView`, 2 `subarray` views, 1 frame object |
-| `HeaderBlockDecoder.receive` | request | 1 pending object, 1 block buffer + copy, 3 `subarray` views, 1 discarded `HpackDecodeResult` |
-| `validateRequestHeaders` / `validateFields` | request | ~22 RegExp `.test()`, 2 arrays + 3 objects + 1 `BigInt(0n)` |
-| HPACK literal decode | per field | 1 `{name,value}` + 1 decoded string + dynamic-table entry objects |
-| `utf8Length` | per field | zero allocations but O(len) rescan (including immutable static entries) |
-| `creditRequestBody` | inbound DATA | 2 × 13 B frame + 2 `Buffer` wrappers (body-bearing requests only) |
-| `notifyProgress` | WINDOW_UPDATE/ACK | 1 empty array from `[...this.progressWaiters]` |
-| Closed-stream queue | per close | 1 `MutableStream` retained up to 128 records (bounded, not a leak) |
+| Source                                      | Per               | Allocation estimate                                                                                  |
+| ------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------- |
+| `trySendCoalescedResponse` combined buffer  | response          | 1 × `Uint8Array` (40 B for 21 B body, 65,582 B for 64 KiB) + full body `set` copy + `Buffer` wrapper |
+| `FrameDecoder.push` payload                 | inbound frame     | 1 × `Uint8Array(len)` + copy, 1 `FrameHeader`, 1 `DataView`, 2 `subarray` views, 1 frame object      |
+| `HeaderBlockDecoder.receive`                | request           | 1 pending object, 1 block buffer + copy, 3 `subarray` views, 1 discarded `HpackDecodeResult`         |
+| `validateRequestHeaders` / `validateFields` | request           | ~22 RegExp `.test()`, 2 arrays + 3 objects + 1 `BigInt(0n)`                                          |
+| HPACK literal decode                        | per field         | 1 `{name,value}` + 1 decoded string + dynamic-table entry objects                                    |
+| `utf8Length`                                | per field         | zero allocations but O(len) rescan (including immutable static entries)                              |
+| `creditRequestBody`                         | inbound DATA      | 2 × 13 B frame + 2 `Buffer` wrappers (body-bearing requests only)                                    |
+| `notifyProgress`                            | WINDOW_UPDATE/ACK | 1 empty array from `[...this.progressWaiters]`                                                       |
+| Closed-stream queue                         | per close         | 1 `MutableStream` retained up to 128 records (bounded, not a leak)                                   |
 
 **Key derived figure:** at 29,240 req/s × 65,582 B per response, the 64 KiB path allocates roughly **1.79 GiB/s** of transient large-object data. The body copy itself is contractually required; the fresh allocation per response is not, but safe reuse requires a bounded in-flight write ring gated on `drain` (socket writes retain the backing `ArrayBuffer` until drained).
 
@@ -178,6 +183,7 @@ Ranked by measured impact first, then by provable per-request cost. Duplicate ob
 **Location:** 290–361
 **Function:** `trySendCoalescedResponse`
 **Code excerpt:**
+
 ```ts
 const combined = new Uint8Array(totalLength);   // ~65,582 B per response
 let offset = 0;
@@ -185,6 +191,7 @@ for (const frame of frames) offset = encodeFrameInto(combined, offset, frame, { 
 ...
 this.writeEncodedFrame(combined);              // 1 socket.write
 ```
+
 **Execution path:** every buffered `sendResponse` with a non-empty body; 4 DATA frames for a 64 KiB body.
 **Measured evidence:** 12.0% CPU self time in `trySendCoalescedResponse` and 6.0% in `writeFrameInto` on the 64 KiB profile; GC self CPU 5.6%; ~1.79 GiB/s transient allocation (static calculation). 64 KiB marginal cost vs 21 B ≈ 22.75 µs/req, of which only ~3.6 µs is the measured `socket.write` I/O-floor delta.
 **Root cause:** a fresh `Uint8Array` plus a full body memcpy per response; frame descriptors and `{maxFrameSize}` options are rebuilt per frame.
@@ -200,6 +207,7 @@ this.writeEncodedFrame(combined);              // 1 socket.write
 **File:** `src/connection/state.ts:635–659`, `src/connection/header-block.ts:74–124`
 **Function:** `receiveHeaders` / `HeaderBlockDecoder.receive`
 **Code excerpt:**
+
 ```ts
 // state.ts:659 — first validation, result discarded
 validateHeadersPayload(frame);
@@ -208,12 +216,13 @@ fragment = validateHeadersPayload(frame);
 // ... copied again into a freshly allocated block buffer
 block.set(chunk, offset);
 ```
+
 **Execution path:** every inbound HEADERS/CONTINUATION block; 1 request per measured request.
 **Measured evidence:** `validateHeadersPayload` 2.8% CPU self time on the 21 B profile; statically 2 calls + 1 wasted `subarray` + 1 extra block allocation/copy per request.
 **Root cause:** overlapping validation responsibilities between state machine and header assembler; defensive copy retained even for a single-frame block decoded before any callback can observe the frame.
 **Performance impact:** measured (validation) + static (copy).
 **Optimization proposal:** pass a validated fragment view from state to block assembler; for single-frame `END_HEADERS`, decode the owned frame payload directly (lifetime argument: decode happens before `onFrame`/`onHeaders` callbacks).
-**Trade-offs:** coupling between two layers; must keep validation for refused/discarded blocks (HPACK sync). 
+**Trade-offs:** coupling between two layers; must keep validation for refused/discarded blocks (HPACK sync).
 **Regression tests:** `tests/connection/header-block.test.ts`, `tests/connection/state.test.ts`, `tests/rfc9113/*`, `tests/server/node-state.test.ts`.
 **Confidence:** Confirmed.
 
@@ -223,11 +232,13 @@ block.set(chunk, offset);
 **File:** `src/connection/request-headers.ts:62–158`
 **Function:** `validateRequestHeaders`, `validateFields`
 **Code excerpt:**
+
 ```ts
 if (!FIELD_NAME_RE.test(name)) ...
 if (!VALUE_RE.test(value)) ...
 if (SCHEME_RE.test(scheme) && HTTP_SCHEME_RE.test(scheme)) ...
 ```
+
 **Execution path:** every request; ~22 `.test()` calls for the 6-header benchmark request.
 **Measured evidence:** `validateFields` 2.4% + `validateRequestHeaders` 2.3% CPU self time on 21 B profile (4.7% combined); RegExp native self time 0.9%.
 **Root cause:** multiple regexes per field; object/array allocations per validation stage.
@@ -243,11 +254,15 @@ if (SCHEME_RE.test(scheme) && HTTP_SCHEME_RE.test(scheme)) ...
 **File:** `src/hpack/string.ts:68`, `src/hpack/decoder.ts:202–204`, `src/hpack/dynamic-table.ts:42,84,93`
 **Function:** `utf8Length`, `sizeOf`, decode path
 **Code excerpt:**
+
 ```ts
 export function utf8Length(value: string): number {
-  for (let i = 0; i < value.length; i++) { /* count UTF-8 bytes */ }
+  for (let i = 0; i < value.length; i++) {
+    /* count UTF-8 bytes */
+  }
 }
 ```
+
 **Execution path:** every HPACK field decode and every dynamic-table insert/eviction; ≥12 scans per 6-header block.
 **Measured evidence:** `utf8Length` 1.4% CPU self time on 21 B profile; prior synthetic decode benchmark showed ~8% improvement after scratch-buffer changes.
 **Root cause:** immutable static entries are re-measured on every hit; dynamic entry sizes recomputed on eviction.
@@ -263,6 +278,7 @@ export function utf8Length(value: string): number {
 **File:** `src/hpack/huffman.ts`
 **Function:** `decodeHpackHuffman`
 **Code excerpt:** bit-by-bit traversal:
+
 ```ts
 let node = ROOT;
 for (let i = 0; i < bits; i++) {
@@ -270,6 +286,7 @@ for (let i = 0; i < bits; i++) {
   if (node.symbol !== undefined) { out[outOffset++] = node.symbol; node = ROOT; }
 }
 ```
+
 **Execution path:** every Huffman-coded literal in inbound headers; ~200 iterations for a 6-header block.
 **Measured evidence:** not isolated in microbench; component of the 1.49 µs HPACK roundtrip; prior synthetic decode improvement ~8% after scratch changes.
 **Root cause:** ~8 dependent memory loads per decoded byte; table-driven decode would reduce branch depth.
@@ -285,10 +302,12 @@ for (let i = 0; i < bits; i++) {
 **File:** `src/runtime/node/connection.ts:364,997` (calls at 242, ~987, etc.)
 **Function:** `handleFrame` / `sendResponse`
 **Code excerpt:**
+
 ```ts
 this.flushResponses();
 this.finishDrainIfIdle();
 ```
+
 **Execution path:** once in `sendResponse`/coalesced path and again at the end of `handleFrame`.
 **Measured evidence:** static — 2× calls per request; methods iterate maps and check ~10 conditions each. Not isolated in CPU profile.
 **Root cause:** defensive double invocation makes each call cheap but redundant.
@@ -304,12 +323,13 @@ this.finishDrainIfIdle();
 **File:** `src/runtime/node/connection.ts:451–461`
 **Function:** `creditRequestBody`
 **Code excerpt:**
+
 ```ts
 this.sendControlFrame(encodeWindowUpdate(0, bytes));
 const stream = this.protocolState.getStream(streamId);
-if (stream && stream.state !== "closed")
-  this.sendControlFrame(encodeWindowUpdate(streamId, bytes));
+if (stream && stream.state !== "closed") this.sendControlFrame(encodeWindowUpdate(streamId, bytes));
 ```
+
 **Execution path:** every consumed inbound DATA chunk when `onRequestStream` is used, or every DATA frame when no streaming listener (body-bearing requests).
 **Measured evidence:** static — 2 × 13 B frames + 2 `send()` + 2 `socket.write` per DATA frame; measured `socket.write(30 B)` floor ≈1.07 µs → ≈2.14 µs I/O minimum per DATA frame. Not on the measured GET benchmark path.
 **Root cause:** connection and stream credit emitted as two separate frames/writes.
@@ -325,11 +345,13 @@ if (stream && stream.state !== "closed")
 **File:** `src/runtime/node/connection.ts:418–422`
 **Function:** `notifyProgress`
 **Code excerpt:**
+
 ```ts
-const waiters = [...this.progressWaiters];   // allocates even when empty
+const waiters = [...this.progressWaiters]; // allocates even when empty
 this.progressWaiters.length = 0;
 for (const resolve of waiters) resolve();
 ```
+
 **Execution path:** every inbound WINDOW_UPDATE and SETTINGS ACK.
 **Measured evidence:** static — 1 empty-array allocation per event; not isolated.
 **Root cause:** unconditional copy of an usually-empty array.
@@ -345,12 +367,14 @@ for (const resolve of waiters) resolve();
 **File:** `src/frame/codec.ts:38–53,173–205`
 **Function:** `decodeFrameHeader`, `FrameDecoder.push`
 **Code excerpt:**
+
 ```ts
 const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 const header = decodeFrameHeader(bytes.subarray(offset, offset + 9));
 ...
 payload: new Uint8Array(header.length) // + set copy
 ```
+
 **Execution path:** every inbound frame (≥2 per request); 1 `DataView`, 2 `subarray` views, 1 payload copy per frame.
 **Measured evidence:** `decodeFrameHeader` 1.2% CPU self time on 64 KiB profile; static per-frame allocation counts confirmed.
 **Root cause:** defensive owned payload copy is required, but header decoding can bit-shift without a `DataView` and views can be reduced.
@@ -366,13 +390,15 @@ payload: new Uint8Array(header.length) // + set copy
 **File:** `src/connection/state.ts:832–838`
 **Function:** `trackClosedStream`
 **Code excerpt:**
+
 ```ts
 this.closedStreamQueue.push(stream.id);
 while (this.closedStreamQueue.length > this.maxClosedStreams) {
-  const evicted = this.closedStreamQueue.shift();   // O(128) element moves
+  const evicted = this.closedStreamQueue.shift(); // O(128) element moves
   if (evicted !== undefined) this.streams.delete(evicted);
 }
 ```
+
 **Execution path:** every stream close; N = `maxClosedStreams` (128 default).
 **Measured evidence:** `trackClosedStream` 1.0% CPU self time on 21 B profile (each request closes a stream); O(N) shift confirmed statically.
 **Root cause:** array head removal shifts all remaining elements.
@@ -386,19 +412,20 @@ while (this.closedStreamQueue.length > this.maxClosedStreams) {
 
 ## 8. Potential Hotspots (Unverified)
 
-| ID | Hypothesis | Why unproven | How to verify |
-|---|---|---|---|
-| H-01 | 64 KiB p99 tail (26.8 ms; profiling 40.67 ms) is caused by GC from ~1.79 GiB/s large-buffer churn | GC self CPU 5.6% is consistent but no GC pause attribution per request; node:http2 p99 27.22 ms is nearly identical, suggesting a shared kernel/NIC bottleneck | `--trace-gc` with timestamps aligned to h2load latencies; compare with a preallocated write ring |
-| H-02 | Many small frames (1-byte TCP chunks) are much more expensive per byte than one large frame | Static O(n²) `concatBytes` calculation (≈134 MB memcpy for 16 KiB in 1-byte chunks) but no fragmented-input benchmark was run | h2load cannot control TCP chunk size; use a raw socket client sending 1-byte chunks and instrument `FrameDecoder.push` |
-| H-03 | Dynamic HPACK table reuse is slower than static-only headers | Agent-4 static analysis only; no dynamic-vs-static request workload measured | Build a benchmark with repeated custom headers forcing dynamic-table hits |
-| H-04 | Huffman encode/decode of long header values dominates request processing | HPACK roundtrip 1.49 µs includes all fields; no long-value isolation | Microbench with 512-byte Huffman values |
-| H-05 | Refused-stream tombstones with `maxClosedStreams: 0` waste an 8-field object | Static observation only | Benchmark high concurrency-limit rejection |
+| ID   | Hypothesis                                                                                        | Why unproven                                                                                                                                                   | How to verify                                                                                                          |
+| ---- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| H-01 | 64 KiB p99 tail (26.8 ms; profiling 40.67 ms) is caused by GC from ~1.79 GiB/s large-buffer churn | GC self CPU 5.6% is consistent but no GC pause attribution per request; node:http2 p99 27.22 ms is nearly identical, suggesting a shared kernel/NIC bottleneck | `--trace-gc` with timestamps aligned to h2load latencies; compare with a preallocated write ring                       |
+| H-02 | Many small frames (1-byte TCP chunks) are much more expensive per byte than one large frame       | Static O(n²) `concatBytes` calculation (≈134 MB memcpy for 16 KiB in 1-byte chunks) but no fragmented-input benchmark was run                                  | h2load cannot control TCP chunk size; use a raw socket client sending 1-byte chunks and instrument `FrameDecoder.push` |
+| H-03 | Dynamic HPACK table reuse is slower than static-only headers                                      | Agent-4 static analysis only; no dynamic-vs-static request workload measured                                                                                   | Build a benchmark with repeated custom headers forcing dynamic-table hits                                              |
+| H-04 | Huffman encode/decode of long header values dominates request processing                          | HPACK roundtrip 1.49 µs includes all fields; no long-value isolation                                                                                           | Microbench with 512-byte Huffman values                                                                                |
+| H-05 | Refused-stream tombstones with `maxClosedStreams: 0` waste an 8-field object                      | Static observation only                                                                                                                                        | Benchmark high concurrency-limit rejection                                                                             |
 
 ---
 
 ## 9. Detailed Code Excerpts
 
 The full per-hotspot code excerpts with exact line numbers are in the agent reports:
+
 - `.perf-audit/agent-1-cpu.md` — CPU-path excerpts (HOTSPOT-101…112)
 - `.perf-audit/agent-2-memory.md` — allocation excerpts (HOTSPOT-201…212)
 - `.perf-audit/agent-3-frame.md` — frame engine excerpts (HOTSPOT-301…311)
@@ -414,6 +441,7 @@ Representative excerpts are reproduced in section 7 above. All line numbers refe
 ## 10. Benchmark Results
 
 See section 4 for the full tables. Raw files:
+
 - `.perf-audit/h2load-small21.txt`, `.perf-audit/h2load-large64k.txt` — profiling-run h2load output
 - `.perf-audit/profiling-summary.txt` — RSS and summarized latency
 - `docs/benchmark-h2engine-vs-node-http2.txt` — clean benchmark runs with historical analysis
@@ -424,6 +452,7 @@ See section 4 for the full tables. Raw files:
 ## 11. Flamegraph / Profile References
 
 No flamegraph renderer was available (no external dependencies were added). Raw V8 profiles:
+
 - `.perf-audit/cpu-small21/CPU.*.cpuprofile`
 - `.perf-audit/cpu-large64k/CPU.*.cpuprofile`
 - `.perf-audit/heap-small21/Heap.*.heapprofile`
@@ -437,15 +466,15 @@ Parsed top-function tables: `.perf-audit/parsed-profiles.md`. The profiles can b
 
 Ordered by expected benefit and confidence:
 
-| Order | Hotspot | Expected effect | Risk |
-|---:|---|---|---|
-| 1 | HOTSPOT-001 — in-flight write ring for 64 KiB responses | Remove fresh 65.6 KiB allocation per response; target ~1.5–2× on 64 KiB | Medium (buffer lifetime) |
-| 2 | HOTSPOT-002 — single HEADERS validation + direct decode for single-frame blocks | Remove ~2.8% CPU + one block copy/request | Medium (layer coupling) |
-| 3 | HOTSPOT-003 — regex/validation rework | Reduce ~4.7% CPU on small requests | Low if semantics preserved |
-| 4 | HOTSPOT-007 + 006 — coalesce WINDOW_UPDATEs, single flush/drain call | Helps POST/streaming workloads (not measured GET path) | Low |
-| 5 | HOTSPOT-004 + 005 — cache static sizes, table-driven Huffman | Secondary CPU (~1.4% + unmeasured) | Medium (RFC edge cases) |
-| 6 | HOTSPOT-010 — O(1) closed-stream eviction | Remove 1.0% CPU under high churn | Low |
-| 7 | HOTSPOT-008/009 — empty-array guard, bit-shift header decode | Marginal | Low |
+| Order | Hotspot                                                                         | Expected effect                                                         | Risk                       |
+| ----: | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | -------------------------- |
+|     1 | HOTSPOT-001 — in-flight write ring for 64 KiB responses                         | Remove fresh 65.6 KiB allocation per response; target ~1.5–2× on 64 KiB | Medium (buffer lifetime)   |
+|     2 | HOTSPOT-002 — single HEADERS validation + direct decode for single-frame blocks | Remove ~2.8% CPU + one block copy/request                               | Medium (layer coupling)    |
+|     3 | HOTSPOT-003 — regex/validation rework                                           | Reduce ~4.7% CPU on small requests                                      | Low if semantics preserved |
+|     4 | HOTSPOT-007 + 006 — coalesce WINDOW_UPDATEs, single flush/drain call            | Helps POST/streaming workloads (not measured GET path)                  | Low                        |
+|     5 | HOTSPOT-004 + 005 — cache static sizes, table-driven Huffman                    | Secondary CPU (~1.4% + unmeasured)                                      | Medium (RFC edge cases)    |
+|     6 | HOTSPOT-010 — O(1) closed-stream eviction                                       | Remove 1.0% CPU under high churn                                        | Low                        |
+|     7 | HOTSPOT-008/009 — empty-array guard, bit-shift header decode                    | Marginal                                                                | Low                        |
 
 Do **not** attempt to "beat" the ~1 µs `socket.write(30 B)` floor with protocol-level changes; that is a kernel/Native I/O bound.
 
@@ -463,6 +492,7 @@ Do **not** attempt to "beat" the ~1 µs `socket.write(30 B)` floor with protocol
 ## 14. Regression Test Requirements
 
 Any optimization must keep the following green:
+
 - `bun run test` — 342 tests / 22 files (full suite).
 - `bun run typecheck`, `bun run lint`, `bun run format:check`, `bun run build`.
 - `h2spec -h 127.0.0.1 -p <port> http2 hpack generic` — 145/145.

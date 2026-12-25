@@ -29,7 +29,10 @@ async function compatClient(setup?: (server: NodeHttp2Server) => void) {
     socket.once("connect", resolve);
     socket.once("error", reject);
   });
-  cleanups.push(async () => { socket.destroy(); await server.close(); });
+  cleanups.push(async () => {
+    socket.destroy();
+    await server.close();
+  });
   socket.write(HTTP2_CONNECTION_PREFACE);
   socket.write(encodeFrame(encodeSettings([])));
   await wait(() => frames.filter((f) => f.type === 4).length === 2);
@@ -44,7 +47,12 @@ async function wait(predicate: () => boolean, timeoutMs = 2000) {
   }
 }
 
-function headersFrame(streamId: number, method = "GET", flags = 5, extra: { name: string; value: string }[] = []) {
+function headersFrame(
+  streamId: number,
+  method = "GET",
+  flags = 5,
+  extra: { name: string; value: string }[] = [],
+) {
   return encodeFrame({
     type: 1,
     streamId,
@@ -125,14 +133,20 @@ describe("Node HTTP/2 compat API", () => {
         req.res.end("done");
       });
     });
-    socket.write(headersFrame(1, "GET", 5, [
-      { name: "x-dup", value: "a" },
-      { name: "x-dup", value: "b" },
-      { name: "x-single", value: "c" },
-    ]));
+    socket.write(
+      headersFrame(1, "GET", 5, [
+        { name: "x-dup", value: "a" },
+        { name: "x-dup", value: "b" },
+        { name: "x-single", value: "c" },
+      ]),
+    );
     await wait(() => frames.some((f) => f.type === 0 && f.streamId === 1));
     expect(Object.keys(streamHeaders!)).toEqual([
-      ":method", ":scheme", ":path", "x-dup", "x-single",
+      ":method",
+      ":scheme",
+      ":path",
+      "x-dup",
+      "x-single",
     ]);
     expect(streamHeaders).toEqual({
       ":method": "GET",
@@ -151,7 +165,10 @@ describe("Node HTTP/2 compat API", () => {
     const { socket, frames } = await compatClient((server) => {
       server.on("request", (req, res) => {
         req.on("data", (chunk: Buffer) => chunks.push(chunk.toString()));
-        req.on("end", () => { complete = true; res.end("ok"); });
+        req.on("end", () => {
+          complete = true;
+          res.end("ok");
+        });
       });
     });
     socket.write(headersFrame(1, "POST", 4));
@@ -170,7 +187,11 @@ describe("Node HTTP/2 compat API", () => {
         res.setHeader("X-Multi", ["one", "two"]);
         expect(res.getHeader("content-type")).toBe("text/plain");
         expect(res.hasHeader("X-TEST")).toBe(true);
-        expect(res.getHeaders()).toEqual({ "content-type": "text/plain", "x-test": "a", "x-multi": ["one", "two"] });
+        expect(res.getHeaders()).toEqual({
+          "content-type": "text/plain",
+          "x-test": "a",
+          "x-multi": ["one", "two"],
+        });
         res.setHeader("CONTENT-TYPE", "text/html");
         expect(Object.keys(res.getHeaders())).toEqual(["content-type", "x-test", "x-multi"]);
         expect(res.getHeader("content-type")).toBe("text/html");
@@ -205,13 +226,20 @@ describe("Node HTTP/2 compat API", () => {
     });
     socket.write(headersFrame(1));
     await wait(() => frames.some((f) => f.type === 0 && (f.flags & 1) !== 0));
-    const data = frames.filter((f) => f.type === 0).map((f) => new TextDecoder().decode(f.payload)).join("");
+    const data = frames
+      .filter((f) => f.type === 0)
+      .map((f) => new TextDecoder().decode(f.payload))
+      .join("");
     expect(data).toBe("hello world");
     expect(frames.filter((f) => f.type === 1).length).toBe(1);
   });
 
   it("handles HEAD, 204 and 304 without response body bytes", async () => {
-    for (const [method, status] of [["HEAD", 200], ["GET", 204], ["GET", 304]] as const) {
+    for (const [method, status] of [
+      ["HEAD", 200],
+      ["GET", 204],
+      ["GET", 304],
+    ] as const) {
       const { socket, frames } = await compatClient((server) => {
         server.on("request", (_req, res) => {
           res.statusCode = status;
@@ -221,7 +249,9 @@ describe("Node HTTP/2 compat API", () => {
       });
       const streamId = 1;
       socket.write(headersFrame(streamId, method));
-      await wait(() => frames.some((f) => f.type === 1 && f.streamId === streamId && (f.flags & 1) !== 0));
+      await wait(() =>
+        frames.some((f) => f.type === 1 && f.streamId === streamId && (f.flags & 1) !== 0),
+      );
       expect(frames.filter((f) => f.type === 0 && f.streamId === streamId)).toHaveLength(0);
       const hpack = new HpackDecoder();
       expect(hpack.decode(frames.find((f) => f.type === 1)!.payload)).toEqual([
@@ -255,7 +285,9 @@ describe("Node HTTP/2 compat API", () => {
   it("ignores duplicate end() and rejects write() after end()", async () => {
     const { socket, frames } = await compatClient((server) => {
       server.on("request", (_req, res) => {
-        res.on("error", () => { /* Node emits ERR_STREAM_WRITE_AFTER_END asynchronously. */ });
+        res.on("error", () => {
+          /* Node emits ERR_STREAM_WRITE_AFTER_END asynchronously. */
+        });
         res.end("once");
         res.end();
         expect(res.writableEnded).toBe(true);
@@ -265,7 +297,12 @@ describe("Node HTTP/2 compat API", () => {
     socket.write(headersFrame(1));
     await wait(() => frames.some((f) => f.type === 0 && (f.flags & 1) !== 0));
     expect(frames.filter((f) => f.type === 1)).toHaveLength(1);
-    expect(frames.filter((f) => f.type === 0).map((f) => new TextDecoder().decode(f.payload)).join("")).toBe("once");
+    expect(
+      frames
+        .filter((f) => f.type === 0)
+        .map((f) => new TextDecoder().decode(f.payload))
+        .join(""),
+    ).toBe("once");
   });
 
   it("supports flushHeaders() before write() and writeHead() after flushHeaders() throws", async () => {
@@ -285,7 +322,12 @@ describe("Node HTTP/2 compat API", () => {
       { name: ":status", value: "200" },
       { name: "x-flushed", value: "1" },
     ]);
-    expect(frames.filter((f) => f.type === 0).map((f) => new TextDecoder().decode(f.payload)).join("")).toBe("ab");
+    expect(
+      frames
+        .filter((f) => f.type === 0)
+        .map((f) => new TextDecoder().decode(f.payload))
+        .join(""),
+    ).toBe("ab");
   });
 
   it("restores flow-control credit when the handler ignores the request body", async () => {
@@ -302,7 +344,12 @@ describe("Node HTTP/2 compat API", () => {
     socket.write(dataFrame(1, chunk.subarray(0, 16_383), 1));
     await wait(() => seenFrames.some((f) => f.type === 0 && (f.flags & 1) !== 0));
     for (const frame of seenFrames) {
-      if (frame.type === 8) credit += frame.payload[3]! + (frame.payload[2]! << 8) + (frame.payload[1]! << 16) + (frame.payload[0]! << 24);
+      if (frame.type === 8)
+        credit +=
+          frame.payload[3]! +
+          (frame.payload[2]! << 8) +
+          (frame.payload[1]! << 16) +
+          (frame.payload[0]! << 24);
     }
     expect(credit).toBeGreaterThanOrEqual(65_535);
     expect(frames.some((f) => f.type === 3)).toBe(false);
@@ -313,8 +360,12 @@ describe("Node HTTP/2 compat API", () => {
     let received = 0;
     const { socket, frames } = await compatClient((server) => {
       server.on("request", (req, res) => {
-        req.on("aborted", () => { aborted = true; });
-        req.on("data", (chunk: Buffer) => { received += chunk.byteLength; });
+        req.on("aborted", () => {
+          aborted = true;
+        });
+        req.on("data", (chunk: Buffer) => {
+          received += chunk.byteLength;
+        });
         req.on("end", () => res.end("done"));
       });
     });
@@ -339,7 +390,9 @@ describe("Node HTTP/2 compat API", () => {
     let ended = false;
     const { socket, frames } = await compatClient((server) => {
       server.on("request", (_req, res) => {
-        res.end(body, () => { ended = true; });
+        res.end(body, () => {
+          ended = true;
+        });
         body.fill(0x78);
       });
     });
@@ -361,7 +414,12 @@ describe("Node HTTP/2 compat API", () => {
         res.end("ok");
       });
     });
-    socket.write(headersFrame(1, "GET", 5, [{ name: "x-one", value: "1" }, { name: "x-two", value: "2" }]));
+    socket.write(
+      headersFrame(1, "GET", 5, [
+        { name: "x-one", value: "1" },
+        { name: "x-two", value: "2" },
+      ]),
+    );
     await wait(() => frames.some((f) => f.type === 0 && (f.flags & 1) !== 0));
     expect(rawHeaders).toContain("x-one");
     expect(rawHeaders).toContain("x-two");
@@ -503,7 +561,6 @@ describe("Node HTTP/2 compat API", () => {
     expect(frames.filter((f) => f.type === 1)).toHaveLength(1);
   });
 
-
   it("supports a 'stream'-only listener and forwards options.onHeaders in compat mode", async () => {
     const seenHeaders: string[] = [];
     let streamCalls = 0;
@@ -521,7 +578,10 @@ describe("Node HTTP/2 compat API", () => {
     });
     const address = await server.listen();
     const socket = connect(address.port, address.address);
-    cleanups.push(async () => { socket.destroy(); await server.close(); });
+    cleanups.push(async () => {
+      socket.destroy();
+      await server.close();
+    });
     const frames: Http2Frame[] = [];
     socket.on("data", (chunk: Buffer) => frames.push(...new FrameDecoder().push(chunk)));
     await new Promise<void>((resolve, reject) => {
@@ -543,11 +603,17 @@ describe("Node HTTP/2 compat API", () => {
     const low = new NodeHttp2Server({
       port: 0,
       host: "127.0.0.1",
-      onRequest(req, conn) { called += 1; conn.sendResponse(req.streamId, 200, new TextEncoder().encode("low")); },
+      onRequest(req, conn) {
+        called += 1;
+        conn.sendResponse(req.streamId, 200, new TextEncoder().encode("low"));
+      },
     });
     const addr = await low.listen();
     const lowSocket = connect(addr.port, addr.address);
-    cleanups.push(async () => { lowSocket.destroy(); await low.close(); });
+    cleanups.push(async () => {
+      lowSocket.destroy();
+      await low.close();
+    });
     await new Promise<void>((r) => lowSocket.once("connect", r));
     const lowFrames: Http2Frame[] = [];
     lowSocket.on("data", (c: Buffer) => lowFrames.push(...new FrameDecoder().push(c)));
@@ -605,8 +671,12 @@ describe("Node HTTP/2 compat API", () => {
     const { socket, frames } = await compatClient((server) => {
       server.on("request", (_req, res) => {
         seenResponse = res;
-        res.on("finish", () => { finishBeforeClose = !res.destroyed; });
-        res.on("close", () => { closeCount += 1; });
+        res.on("finish", () => {
+          finishBeforeClose = !res.destroyed;
+        });
+        res.on("close", () => {
+          closeCount += 1;
+        });
         closePromise = once(res, "close");
         res.end("ok");
       });
@@ -639,8 +709,14 @@ describe("Node HTTP/2 compat API", () => {
     socket.write(headersFrame(1));
     socket.write(headersFrame(3));
     socket.write(headersFrame(5));
-    await wait(() => frames.some((f) => f.type === 3 && f.streamId === 5) || frames.some((f) => f.type === 0 && f.streamId === 5));
-    socket.write(encodeFrame({ type: 3, streamId: 5, flags: 0, payload: new Uint8Array([0, 0, 0, 8]) }));
+    await wait(
+      () =>
+        frames.some((f) => f.type === 3 && f.streamId === 5) ||
+        frames.some((f) => f.type === 0 && f.streamId === 5),
+    );
+    socket.write(
+      encodeFrame({ type: 3, streamId: 5, flags: 0, payload: new Uint8Array([0, 0, 0, 8]) }),
+    );
     await wait(() => seen.length === 3 && seen.every((r) => r !== undefined && r.destroyed));
     for (const res of seen) expect(res![COMPAT_PAIR_REGISTRY]).toBeUndefined();
   });

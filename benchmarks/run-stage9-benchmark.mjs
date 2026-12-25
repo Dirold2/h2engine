@@ -24,34 +24,56 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function pidsOf(pid) {
   try {
-    return [pid, ...execFileSync("pgrep", ["-P", String(pid)], { encoding: "utf8" }).trim().split("\n").filter(Boolean).map(Number)];
+    return [
+      pid,
+      ...execFileSync("pgrep", ["-P", String(pid)], { encoding: "utf8" })
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map(Number),
+    ];
   } catch {
     return [pid];
   }
 }
 
 function rssKiB(pid) {
-  try { return Number(readFileSync(`/proc/${pid}/status`, "utf8").match(/^VmRSS:\s+(\d+)/m)[1]); }
-  catch { return 0; }
+  try {
+    return Number(readFileSync(`/proc/${pid}/status`, "utf8").match(/^VmRSS:\s+(\d+)/m)[1]);
+  } catch {
+    return 0;
+  }
 }
 
 function cpuTicks(pid) {
-  try { const s = readFileSync(`/proc/${pid}/stat`, "utf8").split(" "); return Number(s[13]) + Number(s[14]); }
-  catch { return 0; }
+  try {
+    const s = readFileSync(`/proc/${pid}/stat`, "utf8").split(" ");
+    return Number(s[13]) + Number(s[14]);
+  } catch {
+    return 0;
+  }
 }
 
 async function startFixture(workers, bodySize, mode, tls) {
   const started = Date.now();
   const child = spawn(process.execPath, [FIXTURE], {
     env: {
-      ...process.env, PORT: "0", WORKERS: String(workers), BODY_SIZE: String(bodySize),
-      LOW_LEVEL: mode === "low-level" ? "1" : "0", TLS: tls ? "1" : "0",
+      ...process.env,
+      PORT: "0",
+      WORKERS: String(workers),
+      BODY_SIZE: String(bodySize),
+      LOW_LEVEL: mode === "low-level" ? "1" : "0",
+      TLS: tls ? "1" : "0",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
-  child.stdout.on("data", (c) => { output += c.toString(); });
-  child.stderr.on("data", (c) => { output += c.toString(); });
+  child.stdout.on("data", (c) => {
+    output += c.toString();
+  });
+  child.stderr.on("data", (c) => {
+    output += c.toString();
+  });
   const deadline = Date.now() + 15000;
   while (!output.includes("PRIMARY READY")) {
     if (Date.now() > deadline) throw new Error(`fixture failed: ${output.slice(0, 300)}`);
@@ -65,31 +87,63 @@ async function startFixture(workers, bodySize, mode, tls) {
 
 function runH2load(port, requests, tls) {
   return new Promise((resolve, reject) => {
-    const args = ["-n", String(Math.ceil(requests / H2LOAD_CLIENTS)), "-c", "5", "-m", "10",
-      `${tls ? "https" : "http"}://127.0.0.1:${port}/`];
+    const args = [
+      "-n",
+      String(Math.ceil(requests / H2LOAD_CLIENTS)),
+      "-c",
+      "5",
+      "-m",
+      "10",
+      `${tls ? "https" : "http"}://127.0.0.1:${port}/`,
+    ];
     const procs = [];
     for (let i = 0; i < H2LOAD_CLIENTS; i += 1) {
-      procs.push(new Promise((res, rej) => {
-        const p = spawn(H2LOAD, args, { stdio: ["ignore", "pipe", "pipe"] });
-        let out = "", err = "";
-        p.stdout.on("data", (c) => { out += c.toString(); });
-        p.stderr.on("data", (c) => { err += c.toString(); });
-        p.on("error", rej);
-        const timer = setTimeout(() => { p.kill("SIGKILL"); rej(new Error("h2load timeout")); }, H2LOAD_TIMEOUT_MS);
-        p.on("exit", (code) => { clearTimeout(timer); code === 0 ? res(out + err) : rej(new Error(err || `exit ${code}`)); });
-      }));
+      procs.push(
+        new Promise((res, rej) => {
+          const p = spawn(H2LOAD, args, { stdio: ["ignore", "pipe", "pipe"] });
+          let out = "",
+            err = "";
+          p.stdout.on("data", (c) => {
+            out += c.toString();
+          });
+          p.stderr.on("data", (c) => {
+            err += c.toString();
+          });
+          p.on("error", rej);
+          const timer = setTimeout(() => {
+            p.kill("SIGKILL");
+            rej(new Error("h2load timeout"));
+          }, H2LOAD_TIMEOUT_MS);
+          p.on("exit", (code) => {
+            clearTimeout(timer);
+            code === 0 ? res(out + err) : rej(new Error(err || `exit ${code}`));
+          });
+        }),
+      );
     }
     Promise.all(procs).then((outs) => {
-      const rps = outs.map((o) => Number(o.match(/finished in [\d.]+(?:ms|s), ([\d.]+) req\/s/)[1]));
+      const rps = outs.map((o) =>
+        Number(o.match(/finished in [\d.]+(?:ms|s), ([\d.]+) req\/s/)[1]),
+      );
       const lat = outs.map((o) => {
-        const m = o.match(/^request\s*:\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)/m);
+        const m = o.match(
+          /^request\s*:\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)/m,
+        );
         const ms = (v, u) => (u === "us" ? Number(v) / 1000 : Number(v));
-        return m ? { p50: ms(m[5], m[6]), p95: ms(m[7], m[8]), p99: ms(m[9], m[10]) } : { p50: 0, p95: 0, p99: 0 };
+        return m
+          ? { p50: ms(m[5], m[6]), p95: ms(m[7], m[8]), p99: ms(m[9], m[10]) }
+          : { p50: 0, p95: 0, p99: 0 };
       });
       const failed = outs.reduce((s, o) => s + Number(o.match(/(\d+) failed/)[1]), 0);
       const errored = outs.reduce((s, o) => s + Number(o.match(/(\d+) errored/)[1]), 0);
-      resolve({ rps: rps.reduce((a, b) => a + b, 0), p50: lat.reduce((s, l) => s + l.p50, 0) / lat.length,
-        p95: Math.max(...lat.map((l) => l.p95)), p99: Math.max(...lat.map((l) => l.p99)), failed, errored });
+      resolve({
+        rps: rps.reduce((a, b) => a + b, 0),
+        p50: lat.reduce((s, l) => s + l.p50, 0) / lat.length,
+        p95: Math.max(...lat.map((l) => l.p95)),
+        p99: Math.max(...lat.map((l) => l.p99)),
+        failed,
+        errored,
+      });
     }, reject);
   });
 }
@@ -114,21 +168,55 @@ for (const tls of TLSES) {
             const elapsed = (performance.now() - t0) / 1000;
             const cpuAfter = pidsOf(child.pid).reduce((s, p) => s + cpuTicks(p), 0);
             const rss = pidsOf(child.pid).reduce((s, p) => s + rssKiB(p), 0);
-            measurements.push({ ...r, cpu: (cpuAfter - cpuBefore) / (100 * elapsed), rssKiB: rss, procs: pids.length });
+            measurements.push({
+              ...r,
+              cpu: (cpuAfter - cpuBefore) / (100 * elapsed),
+              rssKiB: rss,
+              procs: pids.length,
+            });
           }
           const shutdownStart = Date.now();
           child.kill("SIGTERM");
-          await new Promise((resolve) => { child.once("exit", resolve); setTimeout(resolve, 5000); });
+          await new Promise((resolve) => {
+            child.once("exit", resolve);
+            setTimeout(resolve, 5000);
+          });
           const shutdownMs = Date.now() - shutdownStart;
-          const conns = fixture.output().split("\n").filter((l) => l.startsWith("CONN ")).map((l) => l.split(" ")[1]);
-          const pids = [...new Set(fixture.output().split("\n").filter((l) => l.startsWith("READY ")).map((l) => Number(l.split(" ")[1])))].filter((pid) => pid !== child.pid);
+          const conns = fixture
+            .output()
+            .split("\n")
+            .filter((l) => l.startsWith("CONN "))
+            .map((l) => l.split(" ")[1]);
+          const pids = [
+            ...new Set(
+              fixture
+                .output()
+                .split("\n")
+                .filter((l) => l.startsWith("READY "))
+                .map((l) => Number(l.split(" ")[1])),
+            ),
+          ].filter((pid) => pid !== child.pid);
           const counts = pids.map((pid) => conns.filter((c) => c === String(pid)).length);
-          const median = (key) => measurements.map((m) => m[key]).sort((a, b) => a - b)[Math.floor(ROUNDS / 2)];
-          rows.push({ tls, body: body.name, mode, workers,
-            rps: median("rps"), p50: median("p50"), p95: median("p95"), p99: median("p99"),
-            cpu: median("cpu"), rssMiB: median("rssKiB") / 1024, procs: measurements[0].procs,
-            failed: measurements.reduce((s, m) => s + m.failed, 0), errored: measurements.reduce((s, m) => s + m.errored, 0),
-            startupMs: fixture.startupMs, shutdownMs, distribution: counts.join("/") });
+          const median = (key) =>
+            measurements.map((m) => m[key]).sort((a, b) => a - b)[Math.floor(ROUNDS / 2)];
+          rows.push({
+            tls,
+            body: body.name,
+            mode,
+            workers,
+            rps: median("rps"),
+            p50: median("p50"),
+            p95: median("p95"),
+            p99: median("p99"),
+            cpu: median("cpu"),
+            rssMiB: median("rssKiB") / 1024,
+            procs: measurements[0].procs,
+            failed: measurements.reduce((s, m) => s + m.failed, 0),
+            errored: measurements.reduce((s, m) => s + m.errored, 0),
+            startupMs: fixture.startupMs,
+            shutdownMs,
+            distribution: counts.join("/"),
+          });
         } catch (error) {
           const label = `${tls ? "TLS" : "TCP"} ${body.name} ${mode} w=${workers}`;
           failures.push(`${label}: ${error.message}`);
@@ -143,11 +231,17 @@ for (const tls of TLSES) {
 }
 
 const fmt = (n, d = 0) => Number(n).toFixed(d);
-console.log(`\n=== Stage 9 revalidation (${ROUNDS} runs/cell, ${H2LOAD_CLIENTS} h2load clients, Node ${process.version}) ===`);
-console.log("cell                           | req/s   | p50  | p95  | p99  | CPU   | RSS MiB | procs | dist      | err | start | stop");
+console.log(
+  `\n=== Stage 9 revalidation (${ROUNDS} runs/cell, ${H2LOAD_CLIENTS} h2load clients, Node ${process.version}) ===`,
+);
+console.log(
+  "cell                           | req/s   | p50  | p95  | p99  | CPU   | RSS MiB | procs | dist      | err | start | stop",
+);
 for (const r of rows) {
   const label = `${r.tls ? "TLS " : "TCP "} ${r.body.padEnd(5)} ${r.mode.padEnd(9)} w=${r.workers}`;
-  console.log(`${label.padEnd(30)} | ${fmt(r.rps).padStart(7)} | ${fmt(r.p50, 2).padStart(4)} | ${fmt(r.p95, 2).padStart(4)} | ${fmt(r.p99, 2).padStart(4)} | ${fmt(r.cpu, 2).padStart(4)} | ${fmt(r.rssMiB, 1).padStart(7)} | ${r.procs}     | ${r.distribution.padEnd(9)} | ${r.failed + r.errored}   | ${fmt(r.startupMs).padStart(4)}ms | ${fmt(r.shutdownMs).padStart(4)}ms`);
+  console.log(
+    `${label.padEnd(30)} | ${fmt(r.rps).padStart(7)} | ${fmt(r.p50, 2).padStart(4)} | ${fmt(r.p95, 2).padStart(4)} | ${fmt(r.p99, 2).padStart(4)} | ${fmt(r.cpu, 2).padStart(4)} | ${fmt(r.rssMiB, 1).padStart(7)} | ${r.procs}     | ${r.distribution.padEnd(9)} | ${r.failed + r.errored}   | ${fmt(r.startupMs).padStart(4)}ms | ${fmt(r.shutdownMs).padStart(4)}ms`,
+  );
 }
 
 const byKey = (r) => `${r.tls ? "TLS" : "TCP"}|${r.body}|${r.mode}`;
@@ -155,6 +249,9 @@ for (const key of [...new Set(rows.map(byKey))]) {
   const cells = rows.filter((r) => byKey(r) === key).sort((a, b) => a.workers - b.workers);
   const one = cells.find((c) => c.workers === 1);
   const four = cells.find((c) => c.workers === 4);
-  if (one && four) console.log(`SCALE ${key.padEnd(22)} | 1w ${fmt(one.rps)} -> 4w ${fmt(four.rps)} = ${fmt(four.rps / one.rps, 2)}x | p99 ${fmt(one.p99, 2)} -> ${fmt(four.p99, 2)}ms | RSS ${fmt(one.rssMiB, 1)} -> ${fmt(four.rssMiB, 1)} MiB`);
+  if (one && four)
+    console.log(
+      `SCALE ${key.padEnd(22)} | 1w ${fmt(one.rps)} -> 4w ${fmt(four.rps)} = ${fmt(four.rps / one.rps, 2)}x | p99 ${fmt(one.p99, 2)} -> ${fmt(four.p99, 2)}ms | RSS ${fmt(one.rssMiB, 1)} -> ${fmt(four.rssMiB, 1)} MiB`,
+    );
 }
 if (failures.length > 0) console.log(`\nFAILURES (${failures.length}):\n${failures.join("\n")}`);

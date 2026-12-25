@@ -6,20 +6,24 @@ request dispatch, buffered and streaming response paths, and Node transport
 integration. The 2026-12-21 statements retained in older sections of this file
 are historical snapshots and must not be read as the current feature inventory.
 
-## Current outbound backpressure status (archive review, 2026-12-24)
+## Current outbound backpressure status (Stage 23-D / 31)
 
-The current implementation has peer flow-control handling, queued response
-bytes, producer waits, and socket `drain` handling. This is the existing/basic
-backpressure path. It does **not** yet implement the proposed unified per-
-connection write scheduler for TLS coalescing under `writeBlocked`: no shared
-READY/IN_FLIGHT/FREE queue and no single `pump()` currently serialize every
-outbound HEADERS, DATA, and control write. The coalesced fast path declines when
-`writeBlocked` is true and the existing queued response path handles the body.
+The Node adapter implements a bounded per-connection TLS write scheduler (WP7):
+one FIFO (`readyResponses`) serializes HEADERS encoding and outbound writes via
+`pump()`, `WriteSlot` reuse with exact-once teardown accounting, composite TLS
+backpressure (`writeBlocked` latch plus `inFlightBytes` via write callbacks),
+and an ownership-safe fast path that copies caller bytes directly into an
+engine-owned `WriteSlot` (Option A, Stage 23-D). TCP keeps its original fast
+coalesced-write path. The numeric budgets (`G = 8 MiB`, `Q_conn = 1 MiB`,
+`inFlight = 256 KiB/conn`, `reservedPerProducer = 64 KiB`) are **design
+parameters**, not proven memory bounds independent of TLS/socket pending buffers.
 
-WP7 remains pending. Its design's queue/memory limits are provisional parameters,
-not measured guarantees. Mark the scheduler complete only after adversarial
-ordering/HPACK/flow-control tests, teardown tests, and a slow-client TLS soak
-pass on the implementation being evaluated.
+Adversarial ordering/HPACK/teardown tests, `write() === false → drain`, caller
+`Buffer` ownership regression, late write-callback teardown accounting, and
+real-TLS slow-client soak (100 TLS × 1 KiB/s and 40-client RSS plateau) passed
+with 0 protocol errors; they did not establish a universal memory upper bound.
+Native TLS write-path attribution is documented separately in
+[`NATIVE-TLS-PERFORMANCE-FINDINGS.md`](../.perf-audit/investigate/NATIVE-TLS-PERFORMANCE-FINDINGS.md).
 
 ## Local tests
 
@@ -100,10 +104,12 @@ adapter. Use the cleartext command above only for the cleartext listener.
 
 ## Current h2spec baseline
 
-The latest local run on 2026-12-21 used h2spec `2.0.0 ((Unknown))` against the
-response-path example listener: **145 tests, 145 passed, 0 skipped, 0 failed**,
-exit code 0. See [the latest section of the results report](./conformance-results.md)
-for environment, exact commands, and [complete output](./h2spec-response-path.txt).
+The latest local run on 2026-12-24 (Stage 23-D) used h2spec against the
+cleartext listener: **145 tests, 145 passed, 0 skipped, 0 failed**, exit code 0.
+The earlier 2026-12-21 run against the response-path example listener also
+passed 145/145 with h2spec `2.0.0 ((Unknown))`; see
+[the results report](./conformance-results.md) for environment, exact commands,
+and [complete output](./h2spec-response-path.txt).
 
 The listener now assembles and validates field blocks, dispatches completed
 requests, and schedules flow-controlled responses, so the response-dependent
@@ -145,10 +151,11 @@ RPS, p50/p95/p99 latency, CPU, RSS, and connection/stream counts together.
 - [x] Full h2spec pass against the implemented feature set (145/145).
 - [x] nghttp2 interoperability: node:http2 client tests plus standalone nghttp 1.71.0 (GET, 256 KiB POST) and h2load 1.71.0 stress (2000 GETs, 500 POSTs), zero failures.
 - [x] Basic outbound flow-control and socket-drain backpressure for buffered and
-  streaming responses (existing implementation; this does not imply a unified
-  TLS write scheduler).
-- [ ] Unified per-connection outbound write scheduler under TLS backpressure
-  (WP7; READY/IN_FLIGHT/FREE lifecycle, global/connection budgets, priority-lane
-  bounds, and adversarial ordering/teardown coverage).
-- [ ] Slow-client TLS soak proving measured memory bounds.
+      streaming responses.
+- [x] Unified per-connection outbound write scheduler under TLS backpressure
+      (WP7; `pump()` FIFO, `WriteSlot` reuse, `G`/`Q_conn`/`inFlight` design
+      budgets, composite TLS backpressure, ownership-safe fast path, and
+      adversarial ordering/HPACK/teardown coverage).
+- [x] Real-TLS slow-client soak (100 TLS × 1 KiB/s and 40-client RSS plateau,
+      0 protocol errors; numeric memory bounds remain design parameters).
 - [ ] Long-running load and network fault injection.

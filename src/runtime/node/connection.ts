@@ -77,6 +77,8 @@ interface PendingResponse {
   readonly status: number;
   readonly options: NodeHttp2ResponseOptions | undefined;
   readonly body: Uint8Array;
+  /** Pre-encoded HEADERS from a fast-path attempt; must be reused to keep HPACK state in sync. */
+  readonly headers?: Http2Frame;
 }
 
 /** A reusable write buffer; occupied until the write callback for its contents fires. */
@@ -203,6 +205,8 @@ export class NodeHttp2Connection extends EventEmitter<NodeHttp2ConnectionEventMa
   private writeBlocked = false;
   /** Bytes submitted to socket.write() whose completion callback has not fired. */
   private inFlightBytes = 0;
+  /** Set when teardown takes over inFlightBytes accounting; late callbacks must not subtract again. */
+  private writeAccountingCleared = false;
   private tlsCorked = false;
   private flushingResponses = false;
   private readonly decoder: FrameDecoder;
@@ -296,6 +300,7 @@ export class NodeHttp2Connection extends EventEmitter<NodeHttp2ConnectionEventMa
       this.writeBlocked = false;
       this.notifyProgress();
       try {
+        this.flushResponses();
         this.pump();
       } catch (error) {
         this.handleProtocolFailure(error);
@@ -305,6 +310,7 @@ export class NodeHttp2Connection extends EventEmitter<NodeHttp2ConnectionEventMa
     socket.on("close", () => {
       this.closed = true;
       this.inFlightBytes = 0;
+      this.writeAccountingCleared = true;
       this.releaseWriteSlots();
       this.pendingControlFrames.length = 0;
       this.headerBlocks.clear();
@@ -439,16 +445,67 @@ export class NodeHttp2Connection extends EventEmitter<NodeHttp2ConnectionEventMa
         return;
       }
       if (this.trySendCoalescedResponse(headers, streamId, body)) return;
-      const copy = body.slice();
+      const copy = Uint8Array.prototype.slice.call(body);
       this.send(headers);
       this.responses.set(streamId, { body: copy, offset: 0 });
       this.queuedResponseBytes += copy.byteLength;
       this.flushResponses();
       return;
     }
-    this.readyResponses.push({ streamId, status, options, body });
-    this.readyResponseBytes += body.byteLength;
+    // Fast path: copy caller bytes directly into an engine-owned WriteSlot,
+    // matching the TCP path. Only permitted with an empty TLS queue and no
+    // pending header/control frames, because HPACK encoding happens here.
+    if (this.canBypassTlsQueue(body)) {
+      try {
+        const headers: Http2Frame = {
+          type: Http2FrameType.HEADERS,
+          streamId,
+          flags: 4,
+          payload: this.responsePayload(status, options?.headers),
+        };
+        if (this.trySendCoalescedResponse(headers, streamId, body)) return;
+        // Defensive: preconditions should prevent a false return after HPACK
+        // encoding. Carry the encoded frame so pump() never encodes twice.
+        const owned = Uint8Array.prototype.slice.call(body);
+        this.readyResponses.push({ streamId, status, options, body: owned, headers });
+        this.readyResponseBytes += owned.byteLength;
+        this.pump();
+        return;
+      } catch (error) {
+        this.handleProtocolFailure(error);
+        return;
+      }
+    }
+    // `pump()` can park entries in `readyResponses` on `!canSubmitResponse`
+    // (writeBlocked / in-flight cap / pending header block) and can also copy
+    // into `responses` before returning. Take ownership up front so no queue
+    // or async operation can observe caller-owned bytes after this returns.
+    const owned = Uint8Array.prototype.slice.call(body);
+    this.readyResponses.push({ streamId, status, options, body: owned });
+    this.readyResponseBytes += owned.byteLength;
     this.pump();
+  }
+
+  /** Guards required before HPACK encoding; remaining checks live in trySendCoalescedResponse. */
+  private canBypassTlsQueue(body: Uint8Array): boolean {
+    return (
+      body.byteLength > 0 &&
+      !this.pumping &&
+      this.readyResponses.length === 0 &&
+      !this.writeBlocked &&
+      !this.protocolState.hasPendingOutboundHeaderBlock &&
+      this.pendingControlFrames.length === 0 &&
+      this.protocolState.connectionSendWindow > 0 &&
+      this.canSubmitResponse(FRAME_HEADER_SIZE + this.protocolState.maxOutboundFrameSize) &&
+      this.hasFreeWriteSlot()
+    );
+  }
+
+  private hasFreeWriteSlot(): boolean {
+    for (const slot of this.writeSlots) {
+      if (!slot.busy) return true;
+    }
+    return this.writeSlots.length < NodeHttp2Connection.maxWriteSlots;
   }
 
   /** Single serialization point for response HEADERS encoding and outbound writes. */
@@ -471,7 +528,7 @@ export class NodeHttp2Connection extends EventEmitter<NodeHttp2ConnectionEventMa
         ) {
           break;
         }
-        const headers: Http2Frame = {
+        const headers: Http2Frame = entry.headers ?? {
           type: Http2FrameType.HEADERS,
           streamId: entry.streamId,
           flags: 4 | (entry.body.byteLength === 0 ? 1 : 0),
@@ -482,7 +539,7 @@ export class NodeHttp2Connection extends EventEmitter<NodeHttp2ConnectionEventMa
         if (entry.body.byteLength === 0) {
           this.send(headers);
         } else if (!this.trySendCoalescedResponse(headers, entry.streamId, entry.body)) {
-          const copy = entry.body.slice();
+          const copy = Uint8Array.prototype.slice.call(entry.body);
           this.send(headers);
           this.responses.set(entry.streamId, { body: copy, offset: 0 });
           this.queuedResponseBytes += copy.byteLength;
@@ -597,27 +654,12 @@ export class NodeHttp2Connection extends EventEmitter<NodeHttp2ConnectionEventMa
 
     const maxFrameSize = this.protocolState.maxOutboundFrameSize;
 
-    // Build the DATA descriptors before touching protocol state so a validation
-    // failure cannot leave a half-charged flow-control window behind.
-    const dataFrames: Http2Frame[] = [];
-    for (let offset = 0; offset < sendable; offset += maxFrameSize) {
-      const size = Math.min(maxFrameSize, sendable - offset);
-      dataFrames.push({
-        type: Http2FrameType.DATA,
-        streamId,
-        // END_STREAM is only valid when the entire body is on the wire.
-        flags: offset + size === sendable && sendable === body.byteLength ? 1 : 0,
-        payload: body.subarray(offset, offset + size),
-      });
-    }
+    const frameCount = Math.ceil(sendable / maxFrameSize);
 
     // One buffer for HEADERS plus every DATA frame; each payload is copied
     // straight from the caller's body into its final wire position.
     const totalLength =
-      FRAME_HEADER_SIZE +
-      headers.payload.byteLength +
-      dataFrames.length * FRAME_HEADER_SIZE +
-      sendable;
+      FRAME_HEADER_SIZE + headers.payload.byteLength + frameCount * FRAME_HEADER_SIZE + sendable;
     // Small responses allocate a fresh buffer with no write callback; the ring
     // only amortizes the cost of large buffers where allocation dominates.
     if (!this.canSubmitResponse(totalLength)) return false;
@@ -628,14 +670,35 @@ export class NodeHttp2Connection extends EventEmitter<NodeHttp2ConnectionEventMa
 
     try {
       let cursor = encodeFrameInto(buffer, 0, headers, { maxFrameSize });
-      for (const frame of dataFrames) {
-        cursor = encodeFrameInto(buffer, cursor, frame, { maxFrameSize });
+      const dataFrame: { -readonly [K in keyof Http2Frame]: Http2Frame[K] } = {
+        type: Http2FrameType.DATA,
+        streamId,
+        flags: 0,
+        payload: EMPTY_PAYLOAD,
+      };
+      for (let offset = 0; offset < sendable; offset += maxFrameSize) {
+        const size = Math.min(maxFrameSize, sendable - offset);
+        const payload = body.subarray(offset, offset + size);
+        // END_STREAM is only valid when the entire body is on the wire.
+        const flags = offset + size === sendable && sendable === body.byteLength ? 1 : 0;
+        buffer[cursor] = (size >>> 16) & 0xff;
+        buffer[cursor + 1] = (size >>> 8) & 0xff;
+        buffer[cursor + 2] = size & 0xff;
+        buffer[cursor + 3] = Http2FrameType.DATA;
+        buffer[cursor + 4] = flags;
+        buffer[cursor + 5] = (streamId >>> 24) & 0xff;
+        buffer[cursor + 6] = (streamId >>> 16) & 0xff;
+        buffer[cursor + 7] = (streamId >>> 8) & 0xff;
+        buffer[cursor + 8] = streamId & 0xff;
+        buffer.set(payload, cursor + FRAME_HEADER_SIZE);
+        dataFrame.flags = flags;
+        dataFrame.payload = payload;
+        // sent() must observe HEADERS first, then charge both flow-control
+        // windows for every DATA frame in order.
+        if (offset === 0) this.protocolState.sent(headers);
+        this.protocolState.sent(dataFrame as Http2Frame);
+        cursor += FRAME_HEADER_SIZE + size;
       }
-
-      // sent() must observe HEADERS first: it marks the stream's headers as sent
-      // and then charges both flow-control windows for every DATA frame, in order.
-      this.protocolState.sent(headers);
-      for (const frame of dataFrames) this.protocolState.sent(frame);
       this.decoder.setMaxFrameSize(this.protocolState.maxInboundFrameSize);
 
       this.writeEncodedFrame(buffer.subarray(0, cursor), slot);
@@ -647,7 +710,10 @@ export class NodeHttp2Connection extends EventEmitter<NodeHttp2ConnectionEventMa
     if (sendable < body.byteLength) {
       // The connection must own any bytes it keeps for later flushes, and only
       // those bytes, so discardResponse subtracts the stored slice length.
-      this.responses.set(streamId, { body: body.slice(sendable), offset: 0 });
+      this.responses.set(streamId, {
+        body: Uint8Array.prototype.slice.call(body, sendable),
+        offset: 0,
+      });
       this.queuedResponseBytes += body.byteLength - sendable;
     }
     // send() performs these once per frame; a coalesced write needs them once.
@@ -1096,6 +1162,7 @@ export class NodeHttp2Connection extends EventEmitter<NodeHttp2ConnectionEventMa
     if (this.closed) return;
     this.closed = true;
     this.inFlightBytes = 0;
+    this.writeAccountingCleared = true;
     this.releaseWriteSlots();
     this.pendingControlFrames.length = 0;
     this.headerBlocks.clear();
@@ -1623,7 +1690,7 @@ export class NodeHttp2Connection extends EventEmitter<NodeHttp2ConnectionEventMa
     const release = (): void => {
       if (released) return;
       released = true;
-      this.inFlightBytes -= bytes;
+      if (!this.writeAccountingCleared) this.inFlightBytes -= bytes;
       slot?.release();
       this.notifyProgress();
       this.pump();

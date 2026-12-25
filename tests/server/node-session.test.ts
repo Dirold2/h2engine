@@ -18,7 +18,11 @@ import type { Http2Frame } from "../../src/frame/types.js";
 import { HpackEncoder } from "../../src/hpack/encoder.js";
 import { NodeHttp2Connection } from "../../src/runtime/node/connection.js";
 import { NodeHttp2Server } from "../../src/runtime/node/index.js";
-import type { Http2SessionGoawayPayload, Http2SessionPingPayload, Http2SessionSettings } from "../../src/runtime/node/index.js";
+import type {
+  Http2SessionGoawayPayload,
+  Http2SessionPingPayload,
+  Http2SessionSettings,
+} from "../../src/runtime/node/index.js";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -48,7 +52,9 @@ async function rawClient(
   const server = new NodeHttp2Server({
     port: 0,
     host: "127.0.0.1",
-    onError(error) { errors.push(error); },
+    onError(error) {
+      errors.push(error);
+    },
     onConnection(current) {
       connection = current;
       onConnection?.(current);
@@ -60,8 +66,13 @@ async function rawClient(
   const frames: Http2Frame[] = [];
   socket.on("data", (chunk: Buffer) => frames.push(...decoder.push(chunk)));
   socket.on("error", () => {});
-  cleanups.push(async () => { socket.destroy(); await server.close(); });
-  await new Promise<void>((resolve) => { socket.once("connect", resolve); });
+  cleanups.push(async () => {
+    socket.destroy();
+    await server.close();
+  });
+  await new Promise<void>((resolve) => {
+    socket.once("connect", resolve);
+  });
   socket.write(HTTP2_CONNECTION_PREFACE);
   socket.write(encodeFrame(encodeSettings([])));
   await wait(() => frames.filter((f) => f.type === Http2FrameType.SETTINGS).length === 2);
@@ -94,8 +105,21 @@ describe("Node HTTP/2 Session API", () => {
       { id: Http2SettingId.MAX_CONCURRENT_STREAMS, value: 7 },
       { id: Http2SettingId.INITIAL_WINDOW_SIZE, value: 131_072 },
     ]);
-    await wait(() => frames.some((f) => f.type === Http2FrameType.SETTINGS && (f.flags & 1) === 0 && f.streamId === 0 && decodeSettings(f).settings.length === 2));
-    const sent = frames.find((f) => f.type === Http2FrameType.SETTINGS && (f.flags & 1) === 0 && decodeSettings(f).settings.length === 2)!;
+    await wait(() =>
+      frames.some(
+        (f) =>
+          f.type === Http2FrameType.SETTINGS &&
+          (f.flags & 1) === 0 &&
+          f.streamId === 0 &&
+          decodeSettings(f).settings.length === 2,
+      ),
+    );
+    const sent = frames.find(
+      (f) =>
+        f.type === Http2FrameType.SETTINGS &&
+        (f.flags & 1) === 0 &&
+        decodeSettings(f).settings.length === 2,
+    )!;
     expect(decodeSettings(sent).settings).toEqual([
       { id: Http2SettingId.MAX_CONCURRENT_STREAMS, value: 7 },
       { id: Http2SettingId.INITIAL_WINDOW_SIZE, value: 131_072 },
@@ -113,10 +137,14 @@ describe("Node HTTP/2 Session API", () => {
     const { socket, frames, connection } = await rawClient((session) => {
       session.on("remoteSettings", (settings) => remoteEvents.push(settings));
     });
-    socket.write(encodeFrame(encodeSettings([
-      { id: Http2SettingId.INITIAL_WINDOW_SIZE, value: 32_768 },
-      { id: Http2SettingId.MAX_FRAME_SIZE, value: 32_768 },
-    ])));
+    socket.write(
+      encodeFrame(
+        encodeSettings([
+          { id: Http2SettingId.INITIAL_WINDOW_SIZE, value: 32_768 },
+          { id: Http2SettingId.MAX_FRAME_SIZE, value: 32_768 },
+        ]),
+      ),
+    );
     await wait(() => remoteEvents.length > 1);
     expect(remoteEvents.at(-1)).toMatchObject({ 4: 32_768, 5: 32_768 });
     expect(connection.remoteSettings).toMatchObject({ 4: 32_768, 5: 32_768 });
@@ -133,7 +161,10 @@ describe("Node HTTP/2 Session API", () => {
     const second = new Uint8Array([8, 7, 6, 5, 4, 3, 2, 1]);
     const p1 = connection.ping(first);
     const p2 = connection.ping(second);
-    await wait(() => frames.filter((f) => f.type === Http2FrameType.PING && (f.flags & 1) === 0).length === 2);
+    await wait(
+      () =>
+        frames.filter((f) => f.type === Http2FrameType.PING && (f.flags & 1) === 0).length === 2,
+    );
     socket.write(encodeFrame(encodePing(second, true)));
     socket.write(encodeFrame(encodePing(first, true)));
     expect(Buffer.from(await p1).equals(Buffer.from(first))).toBe(true);
@@ -161,7 +192,9 @@ describe("Node HTTP/2 Session API", () => {
     expect(goaway.lastStreamId).toBe(1);
     expect(goaway.errorCode).toBe(Http2ErrorCode.ENHANCE_YOUR_CALM);
     expect(new TextDecoder().decode(goaway.debugData)).toBe("bye");
-    expect(connection.state.status === "draining" || connection.state.status === "closed").toBe(true);
+    expect(connection.state.status === "draining" || connection.state.status === "closed").toBe(
+      true,
+    );
     expect(errors).toEqual([]);
   });
 
@@ -171,15 +204,19 @@ describe("Node HTTP/2 Session API", () => {
     let closes = 0;
     const { socket, connection } = await rawClient((session) => {
       session.on("goaway", (payload) => goaways.push(payload));
-      session.on("close", () => { closes += 1; });
+      session.on("close", () => {
+        closes += 1;
+      });
       session.on("error", (error) => errors.push(error));
     });
-    socket.write(encodeFrame({
-      type: Http2FrameType.GOAWAY,
-      streamId: 0,
-      flags: 0,
-      payload: new Uint8Array([0, 0, 0, 3, 0, 0, 0, 0]),
-    }));
+    socket.write(
+      encodeFrame({
+        type: Http2FrameType.GOAWAY,
+        streamId: 0,
+        flags: 0,
+        payload: new Uint8Array([0, 0, 0, 3, 0, 0, 0, 0]),
+      }),
+    );
     await wait(() => goaways.length === 1);
     expect(goaways[0]).toMatchObject({ lastStreamId: 3, errorCode: 0 });
 
@@ -210,10 +247,14 @@ describe("Node HTTP/2 Session API", () => {
     });
     server.on("request", (_req, res) => res.end("ok"));
     const address = await server.listen();
-    cleanups.push(async () => { await server.close(); });
+    cleanups.push(async () => {
+      await server.close();
+    });
 
     const client: ClientHttp2Session = connectHttp2(`http://127.0.0.1:${address.port}`);
-    cleanups.push(async () => { client.destroy(); });
+    cleanups.push(async () => {
+      client.destroy();
+    });
     await new Promise<void>((resolve, reject) => {
       client.once("connect", resolve);
       client.once("error", reject);

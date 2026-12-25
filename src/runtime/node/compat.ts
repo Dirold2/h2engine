@@ -7,13 +7,21 @@ import type { NodeHttp2Connection } from "./connection.js";
 import type { NodeHttp2Request } from "./connection.js";
 import { isValidResponseFieldName, isValidResponseFieldValue } from "./response-fields.js";
 
+/** @internal Marks that a compat stream's initial header block has already been dispatched. */
+export const COMPAT_TRAILERS_OPENED: unique symbol = Symbol("h2engine:compat:trailers-opened");
+
 /** Node-compatible facade for an inbound HTTP/2 request stream. */
 export class Http2ServerRequest extends Readable {
   readonly httpVersion = "2.0";
+  readonly httpVersionMajor = 2;
+  readonly httpVersionMinor = 0;
   readonly method: string;
   readonly url: string;
-  readonly headers: Record<string, string | string[]>;
+  readonly authority: string | undefined;
+  readonly scheme: string | undefined;
   readonly trailers: Record<string, string | string[]> = {};
+  /** @internal Set when the initial headers block has been delivered, so later fields are trailers. */
+  [COMPAT_TRAILERS_OPENED] = false;
   readonly stream: Http2ServerRequest;
   readonly session: NodeHttp2Connection;
   readonly socket: Socket;
@@ -26,11 +34,36 @@ export class Http2ServerRequest extends Readable {
   private responseValue: Http2ServerResponse | undefined;
   private wakeRead: (() => void) | undefined;
 
+  private headersValue: Record<string, string | string[]> | undefined;
+
+  /** Node-style lowercase header map, built on first access. */
+  get headers(): Record<string, string | string[]> {
+    return (this.headersValue ??= fieldsToObject(this.headerFields));
+  }
+
   /** Flat [name, value, ...] list of request header fields, built on demand. */
   get rawHeaders(): string[] {
     const out: string[] = [];
     for (const field of this.headerFields) {
       out.push(field.name, field.value);
+    }
+    return out;
+  }
+
+  /** Node HTTP/2 compatibility alias: `req.connection` refers to the bound socket. */
+  get connection(): Socket {
+    return this.socket;
+  }
+
+  /** Flat `[name, value, ...]` list of received trailers, matching Node's `rawTrailers`. */
+  get rawTrailers(): string[] {
+    const out: string[] = [];
+    for (const [name, value] of Object.entries(this.trailers)) {
+      if (Array.isArray(value)) {
+        for (const item of value) out.push(name, item);
+      } else {
+        out.push(name, value);
+      }
     }
     return out;
   }
@@ -57,7 +90,8 @@ export class Http2ServerRequest extends Readable {
     this.socket = connection.tcpSocket;
     this.method = request.method;
     this.url = request.path ?? "";
-    this.headers = fieldsToObject(request.headers);
+    this.authority = request.authority;
+    this.scheme = request.scheme;
     this.headerFields = request.headers;
     this.body = body;
     this.frame = frame;
@@ -155,6 +189,16 @@ export class Http2ServerResponse extends Writable {
   statusMessage = "";
   headersSent = false;
 
+  /** Node HTTP/2 compatibility alias: `res.connection` refers to the bound socket. */
+  get connection(): Socket {
+    return this.socket;
+  }
+
+  /** Node compatibility alias: `true` once `end()` has been called. */
+  get finished(): boolean {
+    return this.writableEnded;
+  }
+
   private headerEntries: ResponseHeaderEntry[] | undefined;
   private producerOptions: ResponseStreamOptions | undefined;
   private producerStarted = false;
@@ -214,6 +258,35 @@ export class Http2ServerResponse extends Writable {
     return out;
   }
 
+  getHeaderNames(): string[] {
+    return this.headerEntries ? this.headerEntries.map((entry) => entry.name) : [];
+  }
+
+  appendHeader(name: string, value: string | number | readonly string[]): this {
+    if (this.headersSent) throw new Error("Cannot append headers after they are sent");
+    const key = name.toLowerCase();
+    if (!isValidResponseFieldName(key)) {
+      throw new RangeError("Invalid response header name");
+    }
+    const text = Array.isArray(value) ? value.map(String) : String(value);
+    const items = Array.isArray(text) ? text : [text];
+    for (const item of items) {
+      if (!isValidResponseFieldValue(item)) {
+        throw new RangeError("Invalid response header value");
+      }
+    }
+    const entries = (this.headerEntries ??= []);
+    const existing = entries.find((entry) => entry.name === key);
+    if (!existing) {
+      entries.push({ name: key, value: text });
+      return this;
+    }
+    const merged = Array.isArray(existing.value) ? [...existing.value] : [existing.value];
+    merged.push(...items);
+    existing.value = merged;
+    return this;
+  }
+
   hasHeader(name: string): boolean {
     const key = name.toLowerCase();
     if (this.headerEntries) {
@@ -252,6 +325,21 @@ export class Http2ServerResponse extends Writable {
       for (const [name, value] of Object.entries(headers)) this.setHeader(name, value);
     }
     return this;
+  }
+
+  /** Node-compatible single-trailer setter; a no-op after `end()`, matching node:http2. */
+  setTrailer(name: string, value: string | number | readonly string[]): void {
+    if (this.writableEnded) return;
+    const key = name.toLowerCase();
+    if (!isValidResponseFieldName(key)) throw new RangeError("Invalid trailer name");
+    const items = Array.isArray(value) ? value.map(String) : [String(value)];
+    for (const item of items) {
+      if (!isValidResponseFieldValue(item)) throw new RangeError("Invalid trailer value");
+    }
+    const options = (this.producerOptions ??= {});
+    const trailers = (options.trailers ??= []).filter((field) => field.name !== key);
+    for (const item of items) trailers.push({ name: key, value: item });
+    options.trailers = trailers;
   }
 
   addTrailers(headers: Record<string, string | number | readonly string[]>): void {

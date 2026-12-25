@@ -94,10 +94,7 @@ describe("RFC 9113: connection preface and frame format", () => {
     const decoder = new FrameDecoder();
     const decoded = decoder.push(combined.subarray(0, combined.byteLength - 2));
     expect(decoded).toHaveLength(2);
-    expect(decoded.map((frame) => frame.type)).toEqual([
-      Http2FrameType.PING,
-      Http2FrameType.DATA,
-    ]);
+    expect(decoded.map((frame) => frame.type)).toEqual([Http2FrameType.PING, Http2FrameType.DATA]);
     expect(decoder.getBufferedByteLength()).toBe(frames[2]!.byteLength - 2);
 
     const tail = decoder.push(combined.subarray(combined.byteLength - 2));

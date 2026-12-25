@@ -23,7 +23,10 @@ function waitForPort(port, timeoutMs = 10000) {
   return new Promise((resolve, reject) => {
     const attempt = () => {
       const socket = createConnection({ host: "127.0.0.1", port });
-      socket.once("connect", () => { socket.destroy(); resolve(); });
+      socket.once("connect", () => {
+        socket.destroy();
+        resolve();
+      });
       socket.once("error", () => {
         socket.destroy();
         if (Date.now() > deadline) reject(new Error(`port ${port} not ready`));
@@ -36,21 +39,33 @@ function waitForPort(port, timeoutMs = 10000) {
 
 async function startServer(kind, port, bodySize, tls = false) {
   const script =
-    kind === "low-level" ? "benchmarks/servers/h2engine.ts"
-    : kind === "compat" || kind === "compat-tls" ? "benchmarks/servers/h2engine-compat.ts"
-    : tls ? "benchmarks/servers/node-http2-tls.ts"
-    : "benchmarks/servers/node-http2.ts";
-  const args = kind === "node-http2" && !tls
-    ? ["node", script]
-    : ["node", "--import", "tsx", script];
+    kind === "low-level"
+      ? "benchmarks/servers/h2engine.ts"
+      : kind === "compat" || kind === "compat-tls"
+        ? "benchmarks/servers/h2engine-compat.ts"
+        : tls
+          ? "benchmarks/servers/node-http2-tls.ts"
+          : "benchmarks/servers/node-http2.ts";
+  const args =
+    kind === "node-http2" && !tls ? ["node", script] : ["node", "--import", "tsx", script];
   const child = spawn(args[0], args.slice(1), {
     cwd: ROOT,
-    env: { ...process.env, PORT: String(port), BODY_SIZE: String(bodySize), FIXTURES, TLS: kind === "compat-tls" ? "1" : "0" },
+    env: {
+      ...process.env,
+      PORT: String(port),
+      BODY_SIZE: String(bodySize),
+      FIXTURES,
+      TLS: kind === "compat-tls" ? "1" : "0",
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
-  child.stdout.on("data", (c) => { output += c.toString(); });
-  child.stderr.on("data", (c) => { output += c.toString(); });
+  child.stdout.on("data", (c) => {
+    output += c.toString();
+  });
+  child.stderr.on("data", (c) => {
+    output += c.toString();
+  });
   const deadline = Date.now() + 10000;
   while (!output.includes(`READY ${port}`)) {
     if (Date.now() > deadline) throw new Error(`server ${kind} did not start: ${output}`);
@@ -71,14 +86,23 @@ function rssKiB(pid) {
 function runH2load(port, requests, clients, streams, tls = false) {
   return new Promise((resolve, reject) => {
     const args = [
-      "-n", String(requests), "-c", String(clients), "-m", String(streams),
+      "-n",
+      String(requests),
+      "-c",
+      String(clients),
+      "-m",
+      String(streams),
       `${tls ? "https" : "http"}://127.0.0.1:${port}/`,
     ];
     const child = spawn(H2LOAD, args, { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
     let err = "";
-    child.stdout.on("data", (c) => { out += c.toString(); });
-    child.stderr.on("data", (c) => { err += c.toString(); });
+    child.stdout.on("data", (c) => {
+      out += c.toString();
+    });
+    child.stderr.on("data", (c) => {
+      err += c.toString();
+    });
     child.on("error", reject);
     child.on("close", (code) => {
       if (code !== 0) return reject(new Error(`h2load failed (${code}): ${err}`));
@@ -113,7 +137,9 @@ for (const workload of WORKLOADS) {
       const rounds = [];
       let rss;
       for (let i = 0; i < ROUNDS; i += 1) {
-        rounds.push(await runH2load(port, workload.requests, workload.clients, workload.streams, tls));
+        rounds.push(
+          await runH2load(port, workload.requests, workload.clients, workload.streams, tls),
+        );
         rss = rssKiB(child.pid) || rss;
       }
       results.push({ workload: workload.name, kind, rounds, rss });
@@ -127,7 +153,9 @@ for (const workload of WORKLOADS) {
 }
 
 console.log(`\n=== Stage 7 compat A/B${tls ? " (TLS)" : ""} ===`);
-console.log(`Node ${process.version}; ${WARMUP} warmup; ${ROUNDS} rounds; identical body and client settings.\n`);
+console.log(
+  `Node ${process.version}; ${WARMUP} warmup; ${ROUNDS} rounds; identical body and client settings.\n`,
+);
 for (const result of results) {
   const rps = result.rounds.map((r) => r.rps).sort((a, b) => a - b);
   const median = rps[Math.floor(rps.length / 2)];

@@ -6,7 +6,9 @@ const decoder = new TextDecoder();
 
 describe("HPACK Huffman coding", () => {
   it("decodes RFC 7541 Appendix C.4 authority string", () => {
-    const bytes = Uint8Array.from([0xf1, 0xe3, 0xc2, 0xe5, 0xf2, 0x3a, 0x6b, 0xa0, 0xab, 0x90, 0xf4, 0xff]);
+    const bytes = Uint8Array.from([
+      0xf1, 0xe3, 0xc2, 0xe5, 0xf2, 0x3a, 0x6b, 0xa0, 0xab, 0x90, 0xf4, 0xff,
+    ]);
     expect(decoder.decode(decodeHpackHuffman(bytes))).toBe("www.example.com");
   });
 

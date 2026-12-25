@@ -99,6 +99,7 @@ network fault injection remain unverified.
 
 `tests/interop/node-http2.test.ts` connects to the cleartext listener with prior
 knowledge and verifies:
+
 - GET request/response through the nghttp2-backed client;
 - a 256 KiB POST body, confirming connection-level WINDOW_UPDATE restores credit
   past the default 65,535-byte window;
@@ -139,12 +140,12 @@ The following sections describe historical snapshots, not the current tree.
 
 ### Validation
 
-| Command | Result |
-| --- | --- |
-| `bun run test` | Passed, 332 tests / 20 files |
-| `bunx tsc --ignoreConfig` focused tests | Passed |
+| Command                                       | Result                       |
+| --------------------------------------------- | ---------------------------- |
+| `bun run test`                                | Passed, 332 tests / 20 files |
+| `bunx tsc --ignoreConfig` focused tests       | Passed                       |
 | `bun run typecheck` / `lint` / `format:check` | Passed / 0 warnings / passed |
-| `bun run build` | Passed |
+| `bun run build`                               | Passed                       |
 
 The h2spec run was repeated against the same example listener:
 **145 tests, 145 passed, 0 skipped, 0 failed**, exit code **0**.
@@ -182,13 +183,13 @@ The following sections describe historical snapshots, not the current tree.
 
 ### Validation
 
-| Command | Result |
-| --- | --- |
-| `bun run test` | Passed, 313 tests / 17 files |
-| `bun run test:connection-state` | Passed, 206 tests / 5 files |
-| Strict `tsc` on focused tests (`--ignoreConfig`) | Passed |
-| `bun run typecheck` / `lint` / `format:check` | Passed / 0 warnings / passed |
-| `bun run build` | Passed |
+| Command                                          | Result                       |
+| ------------------------------------------------ | ---------------------------- |
+| `bun run test`                                   | Passed, 313 tests / 17 files |
+| `bun run test:connection-state`                  | Passed, 206 tests / 5 files  |
+| Strict `tsc` on focused tests (`--ignoreConfig`) | Passed                       |
+| `bun run typecheck` / `lint` / `format:check`    | Passed / 0 warnings / passed |
+| `bun run build`                                  | Passed                       |
 
 The h2spec run was repeated against the same example listener with the default
 128-record bound: **145 tests, 145 passed, 0 skipped, 0 failed**, exit code **0**.
@@ -224,19 +225,19 @@ The following sections describe historical snapshots, not the current tree.
 
 ### Validation
 
-| Command | Result |
-| --- | --- |
-| `bun run test` | Passed, 309 tests / 17 files |
-| `bun run test:connection-state` | Passed, 202 tests / 5 files |
-| `bun run test:hpack` | Passed, 35 tests / 5 files |
-| `bun run test:node-server` | Passed, 55 tests / 2 files |
-| `bun run test:rfc9113` | Passed, 29 tests / 3 files |
-| Strict `tsc` on focused tests (`--ignoreConfig`) | Passed |
-| `bun run typecheck` | Passed |
-| `bun run lint` | Passed, 0 warnings / 0 errors |
-| `bun run format:check` | Passed; source only |
-| `bun run build` | Passed |
-| Built root/hpack/node ESM import and codec smoke | Passed under Node |
+| Command                                          | Result                        |
+| ------------------------------------------------ | ----------------------------- |
+| `bun run test`                                   | Passed, 309 tests / 17 files  |
+| `bun run test:connection-state`                  | Passed, 202 tests / 5 files   |
+| `bun run test:hpack`                             | Passed, 35 tests / 5 files    |
+| `bun run test:node-server`                       | Passed, 55 tests / 2 files    |
+| `bun run test:rfc9113`                           | Passed, 29 tests / 3 files    |
+| Strict `tsc` on focused tests (`--ignoreConfig`) | Passed                        |
+| `bun run typecheck`                              | Passed                        |
+| `bun run lint`                                   | Passed, 0 warnings / 0 errors |
+| `bun run format:check`                           | Passed; source only           |
+| `bun run build`                                  | Passed                        |
+| Built root/hpack/node ESM import and codec smoke | Passed under Node             |
 
 The latest h2spec run used the example listener
 (`PORT=18081 node --import tsx examples/node-server.ts`) and the command:
@@ -280,18 +281,18 @@ The following sections describe historical snapshots, not the current tree.
 
 ### Validation
 
-| Command | Result |
-| --- | --- |
-| `bun run test` | Passed, 297 tests / 16 files |
-| `bun run test:connection-state` | Passed, 200 tests / 5 files |
-| `bun run test:hpack` | Passed, 35 tests / 5 files |
-| `bun run test:node-server` | Passed, 55 tests / 2 files |
-| `bun run test:rfc9113` | Passed, 29 tests / 3 files |
-| `bun run typecheck` | Passed |
-| `bun run lint` | Passed, 0 warnings / 0 errors |
-| `bun run format:check` | Passed; source only |
-| `bun run build` | Passed |
-| Built root/hpack/node ESM import and codec smoke | Passed under Node |
+| Command                                          | Result                        |
+| ------------------------------------------------ | ----------------------------- |
+| `bun run test`                                   | Passed, 297 tests / 16 files  |
+| `bun run test:connection-state`                  | Passed, 200 tests / 5 files   |
+| `bun run test:hpack`                             | Passed, 35 tests / 5 files    |
+| `bun run test:node-server`                       | Passed, 55 tests / 2 files    |
+| `bun run test:rfc9113`                           | Passed, 29 tests / 3 files    |
+| `bun run typecheck`                              | Passed                        |
+| `bun run lint`                                   | Passed, 0 warnings / 0 errors |
+| `bun run format:check`                           | Passed; source only           |
+| `bun run build`                                  | Passed                        |
+| Built root/hpack/node ESM import and codec smoke | Passed under Node             |
 
 Focused suites overlap with the full suite. Tests ran under Node, not Bun/Deno.
 Clean install and isolated packed-package consumption remain unverified.
@@ -324,14 +325,14 @@ The following sections describe historical snapshots, not the current tree.
 
 Re-run against that stage after its final source/test edits:
 
-| Command | Result |
-| --- | --- |
-| `bun run test` | Passed, 264 tests / 15 files |
-| `bun run test:connection-state` | Passed, 167 tests / 4 files |
-| `bun run typecheck` | Passed |
-| `bun run lint` | Passed, 0 warnings / 0 errors |
-| `bun run format:check` | Passed; source only |
-| `bun run build` | Passed |
+| Command                         | Result                        |
+| ------------------------------- | ----------------------------- |
+| `bun run test`                  | Passed, 264 tests / 15 files  |
+| `bun run test:connection-state` | Passed, 167 tests / 4 files   |
+| `bun run typecheck`             | Passed                        |
+| `bun run lint`                  | Passed, 0 warnings / 0 errors |
+| `bun run format:check`          | Passed; source only           |
+| `bun run build`                 | Passed                        |
 
 Focused suites overlap with the full suite. Vitest ran under Node via the existing
 scripts; this does not establish Bun/Deno runtime execution. No h2spec rerun was
@@ -355,15 +356,15 @@ behavior. Isolated packed-package consumption remains unverified.
 
 ### Recorded validation for that stage
 
-| Command | Result |
-| --- | --- |
-| `bun run test` | Passed, 185 tests / 14 files |
-| `bun run test:connection-state` | Passed, 88 tests / 3 files |
-| `bun run test:node-server` | Passed, 47 tests / 2 files |
-| `bun run typecheck` | Passed |
-| `bun run lint` | Passed, 0 warnings / 0 errors |
-| `bun run format:check` | Passed; source only |
-| `bun run build` | Passed |
+| Command                         | Result                        |
+| ------------------------------- | ----------------------------- |
+| `bun run test`                  | Passed, 185 tests / 14 files  |
+| `bun run test:connection-state` | Passed, 88 tests / 3 files    |
+| `bun run test:node-server`      | Passed, 47 tests / 2 files    |
+| `bun run typecheck`             | Passed                        |
+| `bun run lint`                  | Passed, 0 warnings / 0 errors |
+| `bun run format:check`          | Passed; source only           |
+| `bun run build`                 | Passed                        |
 
 The recorded 44-input-file fingerprint was
 `20f25c2779b0a6df884e22efeb6cba05633628c46ca6f3cd1f21b664059fd4ed`.
@@ -408,15 +409,15 @@ claims about open issues in those snapshots are historical.
 
 ### Validation
 
-| Command | Result |
-| --- | --- |
-| `bun run test` | Passed, 163 tests / 13 files |
-| `bun run test:connection-state` | Passed, 66 tests / 2 files |
-| `bun run test:node-server` | Passed, 36 tests / 2 files |
-| `bun run typecheck` | Passed |
-| `bun run lint` | Passed, 0 warnings / 0 errors |
-| `bun run format:check` | Passed; source only |
-| `bun run build` | Passed |
+| Command                         | Result                        |
+| ------------------------------- | ----------------------------- |
+| `bun run test`                  | Passed, 163 tests / 13 files  |
+| `bun run test:connection-state` | Passed, 66 tests / 2 files    |
+| `bun run test:node-server`      | Passed, 36 tests / 2 files    |
+| `bun run typecheck`             | Passed                        |
+| `bun run lint`                  | Passed, 0 warnings / 0 errors |
+| `bun run format:check`          | Passed; source only           |
+| `bun run build`                 | Passed                        |
 
 The added shutdown-deadline test initially assumed that the server-side socket
 close event had fired when the client closed. It now waits for both sides; no
@@ -468,17 +469,17 @@ remains a historical baseline, not a description of the latest tree.
 - Latest input fingerprint (same 42-file recipe below):
   `cbac245e2e5e68becebaed7c20b78537879dad16b0631e134497f1f5f89c3c17`.
 
-| Command | Result |
-| --- | --- |
-| `bun run test` | Passed, 156 tests / 13 files |
-| `bun run test:connection-state` | Passed, 59 tests / 2 files |
-| `bun run test:rfc9113` | Passed, 29 tests / 3 files |
-| `bun run test:hpack` | Passed, 35 tests / 5 files |
-| `bun run test:node-server` | Passed, 29 tests / 2 files |
-| `bun run typecheck` | Passed |
-| `bun run lint` | Passed, 0 warnings / 0 errors |
-| `bun run format:check` | Passed; source only |
-| `bun run build` | Passed |
+| Command                         | Result                        |
+| ------------------------------- | ----------------------------- |
+| `bun run test`                  | Passed, 156 tests / 13 files  |
+| `bun run test:connection-state` | Passed, 59 tests / 2 files    |
+| `bun run test:rfc9113`          | Passed, 29 tests / 3 files    |
+| `bun run test:hpack`            | Passed, 35 tests / 5 files    |
+| `bun run test:node-server`      | Passed, 29 tests / 2 files    |
+| `bun run typecheck`             | Passed                        |
+| `bun run lint`                  | Passed, 0 warnings / 0 errors |
+| `bun run format:check`          | Passed; source only           |
+| `bun run build`                 | Passed                        |
 
 Latest h2spec run used the same loopback listener and client commands as the
 baseline: **145 tests, 77 passed, 0 skipped, 68 failed**, exit code **1**,
@@ -532,17 +533,17 @@ PY
 
 ### Local checks
 
-| Command | Result |
-| --- | --- |
-| `bun run format:check` | Passed, 20 source files; Oxfmt used defaults because no config exists |
-| `bun run typecheck` | Passed |
-| `bun run lint` | Passed, 0 warnings / 0 errors |
-| `bun run test` | Passed, 139 tests / 13 files |
-| `bun run test:rfc9113` | Passed, 29 tests / 3 files |
-| `bun run test:connection-state` | Passed, 42 tests / 2 files |
-| `bun run test:hpack` | Passed, 35 tests / 5 files |
-| `bun run test:node-server` | Passed, 21 tests / 2 files |
-| `bun run build` | Passed, including declaration generation and dist manifest preparation |
+| Command                         | Result                                                                 |
+| ------------------------------- | ---------------------------------------------------------------------- |
+| `bun run format:check`          | Passed, 20 source files; Oxfmt used defaults because no config exists  |
+| `bun run typecheck`             | Passed                                                                 |
+| `bun run lint`                  | Passed, 0 warnings / 0 errors                                          |
+| `bun run test`                  | Passed, 139 tests / 13 files                                           |
+| `bun run test:rfc9113`          | Passed, 29 tests / 3 files                                             |
+| `bun run test:connection-state` | Passed, 42 tests / 2 files                                             |
+| `bun run test:hpack`            | Passed, 35 tests / 5 files                                             |
+| `bun run test:node-server`      | Passed, 21 tests / 2 files                                             |
+| `bun run build`                 | Passed, including declaration generation and dist manifest preparation |
 
 Focused suites overlap with the full suite; their counts must not be added.
 `bun run` invoked the scripts; Vitest reported execution under Node `v26.15.1`.
@@ -588,19 +589,19 @@ broken. Response-dependent cases must be rerun after HTTP integration; additiona
 protocol defects may be masked by the missing response path. No failed case has
 been waived as an obsolete RFC expectation.
 
-| Suite and cases | Failed | Observed blocker / classification |
-| --- | ---: | --- |
-| `generic/2`: 2, 3, 5 | 3 | Missing response/stream completion; cannot establish the intended half-closed/closed response behavior |
-| `generic/3.1`: 1–3; `3.2`: 1–3; `3.3`: 1–5; `3.9`: 2; `3.10`: 1–2 | 14 | Missing HTTP response path; HEADERS/DATA expected, timeout instead |
-| `generic/4`: 1–4 | 4 | GET/HEAD/POST/trailer request dispatch not implemented |
-| `generic/5`: 1–15 | 15 | Valid HPACK blocks are not connected to a request/response path |
-| `http2/4.2`: 1; `6.10`: 1 | 2 | Valid frame/header-block cases require an HTTP response; timeout |
-| `http2/4.3`: 1 | 1 | Invalid HPACK is not decoded by the listener; missing COMPRESSION_ERROR handling at integration boundary |
-| `http2/5.1`: 11–13 | 3 | Closed-stream test setup/completion blocked by absent response path; re-evaluate error scope after integration |
-| `http2/6.5.3`: 1; `6.9.1`: 1; `6.9.2`: 1–2 | 4 | “Unable to get server data length”; no response DATA to exercise outbound window behavior |
-| `http2/8.1.2`: 1; `8.1.2.1`: 1, 2, 4; `8.1.2.2`: 1–2; `8.1.2.3`: 1–7; `8.1.2.6`: 1–2 | 15 | HTTP field/pseudo-header/content-length validation absent; timeout instead of rejection |
-| `hpack/2.3.3`: 1; `4.2`: 1; `5.2`: 1–3; `6.1`: 1; `6.3`: 1 | 7 | Standalone decoder not integrated; malformed blocks do not trigger connection-level COMPRESSION_ERROR |
-| **Total** | **68** | `generic`: 36; `http2`: 25; `hpack`: 7 |
+| Suite and cases                                                                      | Failed | Observed blocker / classification                                                                              |
+| ------------------------------------------------------------------------------------ | -----: | -------------------------------------------------------------------------------------------------------------- |
+| `generic/2`: 2, 3, 5                                                                 |      3 | Missing response/stream completion; cannot establish the intended half-closed/closed response behavior         |
+| `generic/3.1`: 1–3; `3.2`: 1–3; `3.3`: 1–5; `3.9`: 2; `3.10`: 1–2                    |     14 | Missing HTTP response path; HEADERS/DATA expected, timeout instead                                             |
+| `generic/4`: 1–4                                                                     |      4 | GET/HEAD/POST/trailer request dispatch not implemented                                                         |
+| `generic/5`: 1–15                                                                    |     15 | Valid HPACK blocks are not connected to a request/response path                                                |
+| `http2/4.2`: 1; `6.10`: 1                                                            |      2 | Valid frame/header-block cases require an HTTP response; timeout                                               |
+| `http2/4.3`: 1                                                                       |      1 | Invalid HPACK is not decoded by the listener; missing COMPRESSION_ERROR handling at integration boundary       |
+| `http2/5.1`: 11–13                                                                   |      3 | Closed-stream test setup/completion blocked by absent response path; re-evaluate error scope after integration |
+| `http2/6.5.3`: 1; `6.9.1`: 1; `6.9.2`: 1–2                                           |      4 | “Unable to get server data length”; no response DATA to exercise outbound window behavior                      |
+| `http2/8.1.2`: 1; `8.1.2.1`: 1, 2, 4; `8.1.2.2`: 1–2; `8.1.2.3`: 1–7; `8.1.2.6`: 1–2 |     15 | HTTP field/pseudo-header/content-length validation absent; timeout instead of rejection                        |
+| `hpack/2.3.3`: 1; `4.2`: 1; `5.2`: 1–3; `6.1`: 1; `6.3`: 1                           |      7 | Standalone decoder not integrated; malformed blocks do not trigger connection-level COMPRESSION_ERROR          |
+| **Total**                                                                            | **68** | `generic`: 36; `http2`: 25; `hpack`: 7                                                                         |
 
 This is RFC 7540/7541 black-box coverage, not proof of RFC 9113 conformance.
 The 77 passing cases also do not establish HTTP semantics or safe resource bounds.

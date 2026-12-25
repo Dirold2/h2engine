@@ -47,6 +47,10 @@ for (let round = 0; round < ROUNDS; round += 1) {
 }
 samples.sort((a, b) => a - b);
 const medianUs = samples[Math.floor(samples.length / 2)];
-console.log(`Node ${process.version}; maxClosedStreams=128; warmup=${WARMUP}; iterations=${ITERATIONS}; rounds=${ROUNDS}`);
-console.log(`closed stream open+close: ${medianUs.toFixed(4)} µs/op (${Math.round(1_000_000 / medianUs).toLocaleString("en-US")} ops/sec)`);
+console.log(
+  `Node ${process.version}; maxClosedStreams=128; warmup=${WARMUP}; iterations=${ITERATIONS}; rounds=${ROUNDS}`,
+);
+console.log(
+  `closed stream open+close: ${medianUs.toFixed(4)} µs/op (${Math.round(1_000_000 / medianUs).toLocaleString("en-US")} ops/sec)`,
+);
 console.log(`samples µs/op: ${samples.map((sample) => sample.toFixed(4)).join(", ")}`);

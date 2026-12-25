@@ -37,7 +37,9 @@ async function startCluster(env: Record<string, string> = {}): Promise<ClusterHa
   child.stdout.on("data", (chunk: Buffer) => output.push(chunk.toString()));
   child.stderr.on("data", (chunk: Buffer) => errors.push(chunk.toString()));
   let exited = false;
-  child.on("exit", () => { exited = true; });
+  child.on("exit", () => {
+    exited = true;
+  });
   cleanups.push(async () => {
     if (!exited) {
       child.kill("SIGTERM");
@@ -48,7 +50,10 @@ async function startCluster(env: Record<string, string> = {}): Promise<ClusterHa
     }
   });
   await wait(() => output.join("").includes("PRIMARY READY"), 10_000);
-  const line = output.join("").split("\n").find((l) => l.includes("PRIMARY READY"))!;
+  const line = output
+    .join("")
+    .split("\n")
+    .find((l) => l.includes("PRIMARY READY"))!;
   const port = Number(line.match(/"port":(\d+)/)![1]);
   const primaryPid = Number(line.match(/PRIMARY READY (\d+)/)![1]);
   return { child, port, primaryPid, output, errors };
@@ -56,16 +61,27 @@ async function startCluster(env: Record<string, string> = {}): Promise<ClusterHa
 
 function runH2load(port: number, requests: number, clients: number, tls = false) {
   return new Promise<string>((resolve, reject) => {
-    const child = spawn(H2LOAD, [
-      "-n", String(requests),
-      "-c", String(clients),
-      "-m", "10",
-      `${tls ? "https" : "http"}://127.0.0.1:${port}/`,
-    ], { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(
+      H2LOAD,
+      [
+        "-n",
+        String(requests),
+        "-c",
+        String(clients),
+        "-m",
+        "10",
+        `${tls ? "https" : "http"}://127.0.0.1:${port}/`,
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
     let out = "";
     let err = "";
-    child.stdout.on("data", (c: Buffer) => { out += c.toString(); });
-    child.stderr.on("data", (c: Buffer) => { err += c.toString(); });
+    child.stdout.on("data", (c: Buffer) => {
+      out += c.toString();
+    });
+    child.stderr.on("data", (c: Buffer) => {
+      err += c.toString();
+    });
     child.on("error", reject);
     child.on("exit", (code) => (code === 0 ? resolve(out + err) : reject(new Error(err))));
   });
@@ -85,8 +101,16 @@ describe("NodeHttp2Server multi-process workers (cluster SCHED_NONE)", () => {
       const out = await runH2load(harness.port, 200, 8);
       expect(out).toMatch(/0 failed, 0 errored, 0 timeout/);
       await wait(() => harness.output.join("").includes("PRIMARY CLOSED"), 3000).catch(() => {});
-      const pids = harness.output.join("").split("\n").filter((l) => l.startsWith("CONN ")).map((l) => l.split(" ")[1]);
-      const readyPids = harness.output.join("").split("\n").filter((l) => l.startsWith("READY ")).map((l) => Number(l.split(" ")[1]));
+      const pids = harness.output
+        .join("")
+        .split("\n")
+        .filter((l) => l.startsWith("CONN "))
+        .map((l) => l.split(" ")[1]);
+      const readyPids = harness.output
+        .join("")
+        .split("\n")
+        .filter((l) => l.startsWith("READY "))
+        .map((l) => Number(l.split(" ")[1]));
       expect(new Set(readyPids).size).toBe(workers === 1 ? 1 : workers + 1);
       if (workers > 1) expect(pids.length).toBeGreaterThan(0);
       harness.child.kill("SIGTERM");
@@ -120,7 +144,9 @@ describe("NodeHttp2Server multi-process workers (cluster SCHED_NONE)", () => {
   it("reports EADDRINUSE and rejects repeated listen()", async () => {
     const blocker = new NodeHttp2Server({ port: 0, host: "127.0.0.1" });
     const address = await blocker.listen();
-    cleanups.push(async () => { await blocker.close(); });
+    cleanups.push(async () => {
+      await blocker.close();
+    });
     const harness = spawn(process.execPath, [FIXTURE], {
       env: { ...process.env, PORT: String(address.port), WORKERS: "2" },
       stdio: ["ignore", "pipe", "pipe"],
@@ -134,16 +160,30 @@ describe("NodeHttp2Server multi-process workers (cluster SCHED_NONE)", () => {
     expect(errors.join("")).toMatch(/LISTEN ERROR EADDRINUSE/);
 
     const double = await startCluster({ WORKERS: "2", DOUBLE_LISTEN: "1" });
-    await wait(() => double.errors.join("").includes("DOUBLE_LISTEN ERR_SERVER_ALREADY_LISTEN"), 5000);
+    await wait(
+      () => double.errors.join("").includes("DOUBLE_LISTEN ERR_SERVER_ALREADY_LISTEN"),
+      5000,
+    );
     expect(double.errors.join("")).toContain("DOUBLE_LISTEN ERR_SERVER_ALREADY_LISTEN");
   }, 20_000);
 
   it("respawns a crashed worker and keeps serving new connections", async () => {
     const harness = await startCluster({ WORKERS: "2" });
-    const before = harness.output.join("").split("\n").filter((l) => l.startsWith("READY ")).map((l) => Number(l.split(" ")[1]));
+    const before = harness.output
+      .join("")
+      .split("\n")
+      .filter((l) => l.startsWith("READY "))
+      .map((l) => Number(l.split(" ")[1]));
     const victim = before.find((pid) => pid !== harness.primaryPid)!;
     process.kill(victim, "SIGKILL");
-    await wait(() => harness.output.join("").split("\n").filter((l) => l.startsWith("READY ")).length >= 4, 10_000);
+    await wait(
+      () =>
+        harness.output
+          .join("")
+          .split("\n")
+          .filter((l) => l.startsWith("READY ")).length >= 4,
+      10_000,
+    );
     const out = await runH2load(harness.port, 100, 4);
     expect(out).toMatch(/0 failed, 0 errored, 0 timeout/);
     harness.child.kill("SIGTERM");

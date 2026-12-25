@@ -50,12 +50,22 @@ function descendants(pid) {
 
 async function startFixture(workers, bodySize) {
   const child = spawn(process.execPath, [FIXTURE], {
-    env: { ...process.env, PORT: "0", WORKERS: String(workers), BODY_SIZE: String(bodySize), LOW_LEVEL: "1" },
+    env: {
+      ...process.env,
+      PORT: "0",
+      WORKERS: String(workers),
+      BODY_SIZE: String(bodySize),
+      LOW_LEVEL: "1",
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
-  child.stdout.on("data", (c) => { output += c.toString(); });
-  child.stderr.on("data", (c) => { output += c.toString(); });
+  child.stdout.on("data", (c) => {
+    output += c.toString();
+  });
+  child.stderr.on("data", (c) => {
+    output += c.toString();
+  });
   const deadline = Date.now() + 10_000;
   while (!output.includes("PRIMARY READY")) {
     if (Date.now() > deadline) throw new Error(`fixture failed to start: ${output}`);
@@ -69,26 +79,40 @@ async function startFixture(workers, bodySize) {
 function runH2load(port, requests) {
   return new Promise((resolve, reject) => {
     const args = [
-      "-n", String(Math.floor(requests / H2LOAD_CLIENTS)),
-      "-c", "5", "-m", "10",
+      "-n",
+      String(Math.floor(requests / H2LOAD_CLIENTS)),
+      "-c",
+      "5",
+      "-m",
+      "10",
       `http://127.0.0.1:${port}/`,
     ];
     const procs = [];
     for (let i = 0; i < H2LOAD_CLIENTS; i += 1) {
-      procs.push(new Promise((res, rej) => {
-        const p = spawn(H2LOAD, args, { stdio: ["ignore", "pipe", "pipe"] });
-        let out = "";
-        let err = "";
-        p.stdout.on("data", (c) => { out += c.toString(); });
-        p.stderr.on("data", (c) => { err += c.toString(); });
-        p.on("error", rej);
-        p.on("exit", (code) => (code === 0 ? res(out + err) : rej(new Error(err))));
-      }));
+      procs.push(
+        new Promise((res, rej) => {
+          const p = spawn(H2LOAD, args, { stdio: ["ignore", "pipe", "pipe"] });
+          let out = "";
+          let err = "";
+          p.stdout.on("data", (c) => {
+            out += c.toString();
+          });
+          p.stderr.on("data", (c) => {
+            err += c.toString();
+          });
+          p.on("error", rej);
+          p.on("exit", (code) => (code === 0 ? res(out + err) : rej(new Error(err))));
+        }),
+      );
     }
     Promise.all(procs).then((outs) => {
-      const rps = outs.map((o) => Number(o.match(/finished in [\d.]+(?:ms|s), ([\d.]+) req\/s/)[1]));
+      const rps = outs.map((o) =>
+        Number(o.match(/finished in [\d.]+(?:ms|s), ([\d.]+) req\/s/)[1]),
+      );
       const p99s = outs.map((o) => {
-        const m = o.match(/^request\s*:\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)/m);
+        const m = o.match(
+          /^request\s*:\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)\s+([\d.]+)(us|ms)/m,
+        );
         return m ? (m[10] === "us" ? Number(m[9]) / 1000 : Number(m[9])) : 0;
       });
       const failed = outs.reduce((sum, o) => sum + Number(o.match(/(\d+) failed/)[1]), 0);
@@ -117,7 +141,12 @@ for (const body of BODIES) {
         const elapsedSec = (performance.now() - startedAt) / 1000;
         const cpuAfter = processTreePids(child.pid).reduce((s, pid) => s + cpuTicks(pid), 0);
         const rss = processTreePids(child.pid).reduce((s, pid) => s + rssKiB(pid), 0);
-        samples.push({ ...result, cpuCores: (cpuAfter - cpuBefore) / (100 * elapsedSec), rssKiB: rss, pids: pids.length });
+        samples.push({
+          ...result,
+          cpuCores: (cpuAfter - cpuBefore) / (100 * elapsedSec),
+          rssKiB: rss,
+          pids: pids.length,
+        });
       }
       samples.sort((a, b) => a.rps - b.rps);
       const median = samples[Math.floor(samples.length / 2)];
@@ -129,8 +158,12 @@ for (const body of BODIES) {
   }
 }
 
-console.log(`\n=== Stage 6 cluster benchmark (SCHED_NONE, ${H2LOAD_CLIENTS} h2load clients, ${ROUNDS} rounds) ===`);
-console.log(`Node ${process.version}; ${execFileSync(H2LOAD, ["--version"], { encoding: "utf8" }).trim()}`);
+console.log(
+  `\n=== Stage 6 cluster benchmark (SCHED_NONE, ${H2LOAD_CLIENTS} h2load clients, ${ROUNDS} rounds) ===`,
+);
+console.log(
+  `Node ${process.version}; ${execFileSync(H2LOAD, ["--version"], { encoding: "utf8" }).trim()}`,
+);
 console.log("CPU = summed server process cores; RSS = summed primary + all workers.\n");
 for (const row of rows) {
   console.log(

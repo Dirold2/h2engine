@@ -7,7 +7,12 @@ import { Http2ErrorCode } from "../../src/errors.js";
 import { Http2FrameType } from "../../src/frame/types.js";
 import type { Http2Frame } from "../../src/frame/types.js";
 
-function frame(type: number, flags: number, payload: Http2Frame["payload"] = new Uint8Array(), streamId = 1): Http2Frame {
+function frame(
+  type: number,
+  flags: number,
+  payload: Http2Frame["payload"] = new Uint8Array(),
+  streamId = 1,
+): Http2Frame {
   return { type, flags, streamId, payload };
 }
 
@@ -23,7 +28,9 @@ describe("bounded field-block decoding", () => {
     const prefix = [...(flags & 8 ? [2] : []), ...(flags & 32 ? [0, 0, 0, 0, 15] : [])];
     const payload = Uint8Array.of(...prefix, 0x82, ...(flags & 8 ? [0, 0] : []));
     expect(decoder.receive(frame(1, flags | 5, payload))).toEqual({
-      streamId: 1, endStream: true, headers: [{ name: ":method", value: "GET" }],
+      streamId: 1,
+      endStream: true,
+      headers: [{ name: ":method", value: "GET" }],
     });
     expect(decoder.isPending).toBe(false);
   });
@@ -106,9 +113,9 @@ describe("bounded field-block decoding", () => {
       const validated = state.receive(opening);
       expect(validated).toEqual(Uint8Array.of(0x82));
       const decoder = new HeaderBlockDecoder(new HpackDecoder());
-      expect(
-        decoder.receive(opening, false, validated)?.headers,
-      ).toEqual([{ name: ":method", value: "GET" }]);
+      expect(decoder.receive(opening, false, validated)?.headers).toEqual([
+        { name: ":method", value: "GET" },
+      ]);
       expect(decoder.isPending).toBe(false);
     }
   });
@@ -141,15 +148,16 @@ describe("bounded field-block decoding", () => {
     expect(decoder.receive(opening, true, validated)).toBeUndefined();
     // A later block can still resolve the dynamic entry installed by the discarded block.
     expect(
-      decoder.receive(
-        frame(Http2FrameType.HEADERS, 4, new Uint8Array(encoder.encode(headers)), 3),
-      )?.headers,
+      decoder.receive(frame(Http2FrameType.HEADERS, 4, new Uint8Array(encoder.encode(headers)), 3))
+        ?.headers,
     ).toEqual(headers);
   });
 
   it("still rejects malformed HPACK and invalid padding on the fast path", () => {
     const decoder = new HeaderBlockDecoder(new HpackDecoder());
-    expect(() => decoder.receive(frame(Http2FrameType.HEADERS, 4, Uint8Array.of(0x80)))).toThrowError(
+    expect(() =>
+      decoder.receive(frame(Http2FrameType.HEADERS, 4, Uint8Array.of(0x80))),
+    ).toThrowError(
       expect.objectContaining({ code: Http2ErrorCode.COMPRESSION_ERROR, streamId: undefined }),
     );
     const state = readyState();

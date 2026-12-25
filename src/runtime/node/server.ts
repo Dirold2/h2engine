@@ -13,6 +13,7 @@ import type { NodeHttp2Request } from "./connection.js";
 import { EMPTY_BODY, enableZeroCopyRequestBody, NodeHttp2Connection } from "./connection.js";
 import {
   COMPAT_PAIR_REGISTRY,
+  COMPAT_TRAILERS_OPENED,
   fieldsToObject,
   Http2ServerRequest,
   Http2ServerResponse,
@@ -441,12 +442,7 @@ export class NodeHttp2Server extends EventEmitter<NodeHttp2ServerEventMap> {
     const hasRequest = this.listenerCount("request") > 0;
     const hasStream = this.listenerCount("stream") > 0;
     const compat = hasRequest || hasStream;
-    const compatStreams = compat
-      ? new Map<
-          number,
-          { request: Http2ServerRequest; response: Http2ServerResponse; opened: boolean }
-        >()
-      : undefined;
+    const compatStreams = compat ? new Map<number, Http2ServerResponse>() : undefined;
     let connection: NodeHttp2Connection;
     connection = new NodeHttp2Connection(socket, {
       settings: this.serverSettings,
@@ -469,7 +465,7 @@ export class NodeHttp2Server extends EventEmitter<NodeHttp2ServerEventMap> {
             const res = new Http2ServerResponse(req, current);
             const pairs = compatStreams!;
             req.res = res;
-            pairs.set(request.streamId, { request: req, response: res, opened: false });
+            pairs.set(request.streamId, res);
             if (body !== EMPTY_BODY) res.once("finish", () => req.discardBody());
             res[COMPAT_PAIR_REGISTRY] = pairs;
             if (hasStream) {
@@ -482,9 +478,9 @@ export class NodeHttp2Server extends EventEmitter<NodeHttp2ServerEventMap> {
       onStreamAbort: compat
         ? (streamId) => {
             const pairs = compatStreams!;
-            const pair = pairs.get(streamId);
-            if (pair) {
-              pair.response.destroy();
+            const response = pairs.get(streamId);
+            if (response) {
+              response.destroy();
               pairs.delete(streamId);
             }
           }
@@ -492,13 +488,16 @@ export class NodeHttp2Server extends EventEmitter<NodeHttp2ServerEventMap> {
       onHeaders: compat
         ? (block, current) => {
             const pairs = compatStreams!;
-            const pair = pairs.get(block.streamId);
-            if (pair?.opened) {
-              for (const [name, value] of Object.entries(fieldsToObject(block.headers))) {
-                pair.request.trailers[name] = value;
+            const response = pairs.get(block.streamId);
+            if (response) {
+              const request = response.stream;
+              if (request[COMPAT_TRAILERS_OPENED]) {
+                for (const [name, value] of Object.entries(fieldsToObject(block.headers))) {
+                  request.trailers[name] = value;
+                }
+              } else {
+                request[COMPAT_TRAILERS_OPENED] = true;
               }
-            } else if (pair) {
-              pair.opened = true;
             }
             this.options.onHeaders?.(block, current);
           }
@@ -507,7 +506,7 @@ export class NodeHttp2Server extends EventEmitter<NodeHttp2ServerEventMap> {
       onError: this.options.onError,
       onClose: (current) => {
         if (compatStreams) {
-          for (const pair of compatStreams.values()) pair.response.destroy();
+          for (const response of compatStreams.values()) response.destroy();
           compatStreams.clear();
         }
         this.connections.delete(current);

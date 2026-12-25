@@ -62,8 +62,7 @@ describe("HTTP/2 control frame codecs", () => {
       Http2ProtocolError,
     );
     expectHttp2Error(
-      () =>
-        encodeSettings([{ id: Http2SettingId.INITIAL_WINDOW_SIZE, value: 0x8000_0000 }]),
+      () => encodeSettings([{ id: Http2SettingId.INITIAL_WINDOW_SIZE, value: 0x8000_0000 }]),
       Http2ErrorCode.FLOW_CONTROL_ERROR,
     );
   });
@@ -94,7 +93,6 @@ describe("HTTP/2 control frame codecs", () => {
       }),
     ).toThrow(Http2ProtocolError);
   });
-
 
   it("classifies invalid connection-scoped frame stream IDs as connection errors", () => {
     const invalidFrames = [
@@ -195,11 +193,13 @@ describe("HTTP/2 control frame codecs", () => {
   it("decodes uint32 payloads at a non-zero byteOffset", () => {
     const backing = new Uint8Array([0xff, 0x80, 0x00, 0x00, 0x01, 0xff]);
     const slice = backing.subarray(1, 5);
-    expect(decodeRstStream({
-      type: Http2FrameType.RST_STREAM,
-      flags: 0,
-      streamId: 1,
-      payload: slice,
-    }).errorCode).toBe(0x8000_0001);
+    expect(
+      decodeRstStream({
+        type: Http2FrameType.RST_STREAM,
+        flags: 0,
+        streamId: 1,
+        payload: slice,
+      }).errorCode,
+    ).toBe(0x8000_0001);
   });
 });

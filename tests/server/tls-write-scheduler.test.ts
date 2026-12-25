@@ -2,7 +2,12 @@ import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
 import { HTTP2_CONNECTION_PREFACE } from "../../src/constants.js";
 import { FrameDecoder, encodeFrame } from "../../src/frame/codec.js";
-import { encodeRstStream, encodeSettings, encodeWindowUpdate, Http2SettingId } from "../../src/frame/control.js";
+import {
+  encodeRstStream,
+  encodeSettings,
+  encodeWindowUpdate,
+  Http2SettingId,
+} from "../../src/frame/control.js";
 import { Http2ErrorCode } from "../../src/errors.js";
 import type { Http2Frame } from "../../src/frame/types.js";
 import { HpackDecoder } from "../../src/hpack/decoder.js";
@@ -49,16 +54,18 @@ class FakeTlsSocket extends EventEmitter {
 }
 
 function clientHeaders(streamId: number, encoder: HpackEncoder): Buffer {
-  return Buffer.from(encodeFrame({
-    type: 1,
-    streamId,
-    flags: 0x5,
-    payload: encoder.encode([
-      { name: ":method", value: "GET" },
-      { name: ":scheme", value: "http" },
-      { name: ":path", value: "/" },
-    ]),
-  }));
+  return Buffer.from(
+    encodeFrame({
+      type: 1,
+      streamId,
+      flags: 0x5,
+      payload: encoder.encode([
+        { name: ":method", value: "GET" },
+        { name: ":scheme", value: "http" },
+        { name: ":path", value: "/" },
+      ]),
+    }),
+  );
 }
 
 function responseBytes(body: Uint8Array): Uint8Array {
@@ -77,7 +84,9 @@ describe("WP7 Block 1 — unified outbound write serialization", () => {
       onError: (error) => errors.push(error),
     });
 
-    const push = (connection as unknown as { handleData(chunk: Buffer): void }).handleData.bind(connection);
+    const push = (connection as unknown as { handleData(chunk: Buffer): void }).handleData.bind(
+      connection,
+    );
     push(Buffer.from(HTTP2_CONNECTION_PREFACE));
     push(Buffer.from(encodeFrame(encodeSettings([]))));
 
@@ -117,7 +126,10 @@ describe("WP7 Block 1 — unified outbound write serialization", () => {
             if (status === "200") seenHeaders.push(frame.streamId);
           } else if (frame.type === 0) {
             credit.set(0, (credit.get(0) ?? 0) + frame.payload.byteLength);
-            credit.set(frame.streamId, (credit.get(frame.streamId) ?? 0) + frame.payload.byteLength);
+            credit.set(
+              frame.streamId,
+              (credit.get(frame.streamId) ?? 0) + frame.payload.byteLength,
+            );
             const parts = receivedBodies.get(frame.streamId) ?? [];
             parts.push(frame.payload);
             receivedBodies.set(frame.streamId, parts);
@@ -127,9 +139,14 @@ describe("WP7 Block 1 — unified outbound write serialization", () => {
               const total = parts.reduce((sum, p) => sum + p.byteLength, 0);
               const joined = new Uint8Array(total);
               let cursor = 0;
-              for (const p of parts) { joined.set(p, cursor); cursor += p.byteLength; }
-              if (joined.byteLength !== bytes.byteLength ||
-                  !joined.every((value, index) => value === bytes[index])) {
+              for (const p of parts) {
+                joined.set(p, cursor);
+                cursor += p.byteLength;
+              }
+              if (
+                joined.byteLength !== bytes.byteLength ||
+                !joined.every((value, index) => value === bytes[index])
+              ) {
                 overflow = true;
               }
               seenData.set(frame.streamId, (seenData.get(frame.streamId) ?? 0) + 1);
@@ -149,7 +166,7 @@ describe("WP7 Block 1 — unified outbound write serialization", () => {
     for (let i = 0; i < 2000 && (pending.length > 0 || seenData.size < streams); i++) {
       consume();
       socket.drain();
-      for (let j = 0; j < pending.length; ) {
+      for (let j = 0; j < pending.length;) {
         const index = pending[j]!;
         try {
           connection.sendResponse(2 * index + 1, 200, bodies[index]!, {
@@ -181,7 +198,9 @@ describe("WP7 Block 1 — unified outbound write serialization", () => {
       settings: [{ id: Http2SettingId.MAX_CONCURRENT_STREAMS, value: 100 }],
       onError: (error) => errors.push(error),
     });
-    const push = (connection as unknown as { handleData(chunk: Buffer): void }).handleData.bind(connection);
+    const push = (connection as unknown as { handleData(chunk: Buffer): void }).handleData.bind(
+      connection,
+    );
     push(Buffer.from(HTTP2_CONNECTION_PREFACE));
     push(Buffer.from(encodeFrame(encodeSettings([]))));
     const clientEncoder = new HpackEncoder();

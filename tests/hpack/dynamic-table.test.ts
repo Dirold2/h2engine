@@ -20,7 +20,10 @@ describe("HPACK dynamic table", () => {
     table.add({ name: "b", value: "2" });
     expect(table.length).toBe(2);
     table.add({ name: "c", value: "3" });
-    expect(table.entries).toEqual([{ name: "c", value: "3" }, { name: "b", value: "2" }]);
+    expect(table.entries).toEqual([
+      { name: "c", value: "3" },
+      { name: "b", value: "2" },
+    ]);
     expect(table.size).toBe(68);
   });
 

@@ -1,4 +1,3 @@
-
 h2engine — Roadmap & Development Guide
 
     Project: h2engine
@@ -6,6 +5,7 @@ h2engine — Roadmap & Development Guide
     Current implementation target: HTTP/2 server first; client support and additional runtime adapters follow after the server protocol path is stable.
 
 This document is both the implementation roadmap and the working agreement for development. Keep it updated whenever a phase changes, a feature is completed, or the project scope changes.
+
 1. Project direction
 
 h2engine owns the HTTP/2 protocol implementation. Runtime adapters own only the operating-system/runtime I/O boundary.
@@ -98,15 +98,14 @@ External conformance baseline
 3. Standards to implement against
 
 Use the RFCs as the source of truth. When a test or implementation decision conflicts with an old blog post, an old h2spec expectation, or a remembered behavior, check the RFC and record the reason.
-Specification	Scope	Use in this project
-RFC 9113 — HTTP/2	HTTP/2 framing, connections, streams, settings, errors, HTTP mapping	Primary protocol specification
-RFC 7541 — HPACK	Header compression, Huffman, static/dynamic tables	HPACK encoder/decoder specification
-RFC 9110 — HTTP Semantics	Methods, status codes, fields, message semantics	HTTP request/response behavior above framing
-RFC 9218 — Extensible Prioritization Scheme for HTTP	Priority field and extensible priority signals	Future response scheduling; prefer this over building a large legacy priority dependency tree
-RFC 7301 — ALPN	TLS application protocol negotiation	TLS listener/client integration
+Specification Scope Use in this project
+RFC 9113 — HTTP/2 HTTP/2 framing, connections, streams, settings, errors, HTTP mapping Primary protocol specification
+RFC 7541 — HPACK Header compression, Huffman, static/dynamic tables HPACK encoder/decoder specification
+RFC 9110 — HTTP Semantics Methods, status codes, fields, message semantics HTTP request/response behavior above framing
+RFC 9218 — Extensible Prioritization Scheme for HTTP Priority field and extensible priority signals Future response scheduling; prefer this over building a large legacy priority dependency tree
+RFC 7301 — ALPN TLS application protocol negotiation TLS listener/client integration
 
-Important: RFC 9113 deprecates the old HTTP/2 stream-priority signaling model from RFC 7540. Accept and validate legacy PRIORITY frames as required for interoperability, but do not make a complex RFC 7540 dependency tree the foundation of the scheduler. Plan RFC 9218 priority signals as the forward-looking model.
-4. Roadmap
+Important: RFC 9113 deprecates the old HTTP/2 stream-priority signaling model from RFC 7540. Accept and validate legacy PRIORITY frames as required for interoperability, but do not make a complex RFC 7540 dependency tree the foundation of the scheduler. Plan RFC 9218 priority signals as the forward-looking model. 4. Roadmap
 
 Priority labels:
 
@@ -286,26 +285,25 @@ Phase 10 — Release hardening and 1.0.0 [P1]
     Review ESM exports and generated .d.ts files.
     Update CHANGELOG.md and tag a release only after CI passes and release actions are explicitly authorized.
 
-Exit criteria: stable API, documented support matrix, reproducible CI, no known critical protocol/security issues, and successful package installation/use from a clean project.
-5. What to use
+Exit criteria: stable API, documented support matrix, reproducible CI, no known critical protocol/security issues, and successful package installation/use from a clean project. 5. What to use
 
 Use a small, consistent toolchain. Do not add a dependency just because a task can be done with it.
-Purpose	Tool	How to use it
-Package manager / scripts	Bun	Install dependencies, run scripts, keep bun.lock committed
-Language	TypeScript	Strict mode, unknown at untrusted boundaries, no any, noUncheckedIndexedAccess
-Unit/integration tests	Vitest	Default test runner; deterministic tests in tests/**
-Coverage	Vitest + V8	Track critical protocol paths; set thresholds after a trustworthy baseline exists
-Lint	Oxlint	Run on every source change and in CI
-Formatting	Oxfmt	Run format first, then format:check
-Node I/O	node:net and node:tls	TCP and TLS/ALPN only; not node:http2
-External conformance	h2spec	Black-box checks against a running server; useful legacy RFC 7540/7541 coverage
-Independent HTTP/2 implementation	nghttp2 (nghttp, h2load)	Interoperability/debugging and load testing
-Reference client	Node node:http2	Test-only client/reference; never production engine implementation
-HPACK differential checks	Python hpack or nghttp2 HPACK API	Compare encoded/decoded results independently
-Property-based tests	fast-check (add as a dev dependency when useful)	Generate byte sequences, chunk boundaries, headers, and state transitions
-Network fault injection	tc netem / Toxiproxy	Test delay, jitter, resets, disconnects, and bandwidth constraints
-CI	GitHub Actions	Run quality gates on clean installs and supported runtime versions
-Package validation	npm pack --dry-run	Check what will actually be published
+Purpose Tool How to use it
+Package manager / scripts Bun Install dependencies, run scripts, keep bun.lock committed
+Language TypeScript Strict mode, unknown at untrusted boundaries, no any, noUncheckedIndexedAccess
+Unit/integration tests Vitest Default test runner; deterministic tests in tests/**
+Coverage Vitest + V8 Track critical protocol paths; set thresholds after a trustworthy baseline exists
+Lint Oxlint Run on every source change and in CI
+Formatting Oxfmt Run format first, then format:check
+Node I/O node:net and node:tls TCP and TLS/ALPN only; not node:http2
+External conformance h2spec Black-box checks against a running server; useful legacy RFC 7540/7541 coverage
+Independent HTTP/2 implementation nghttp2 (nghttp, h2load) Interoperability/debugging and load testing
+Reference client Node node:http2 Test-only client/reference; never production engine implementation
+HPACK differential checks Python hpack or nghttp2 HPACK API Compare encoded/decoded results independently
+Property-based tests fast-check (add as a dev dependency when useful) Generate byte sequences, chunk boundaries, headers, and state transitions
+Network fault injection tc netem / Toxiproxy Test delay, jitter, resets, disconnects, and bandwidth constraints
+CI GitHub Actions Run quality gates on clean installs and supported runtime versions
+Package validation npm pack --dry-run Check what will actually be published
 Install external tools
 
 h2spec (Go):
@@ -316,8 +314,7 @@ nghttp2 tools on Arch Linux can be installed from the distribution package repos
 nghttp --version
 h2load --version
 
-Do not run load tests against public services. Run them only against a local or explicitly authorized test server.
-6. Daily development workflow
+Do not run load tests against public services. Run them only against a local or explicitly authorized test server. 6. Daily development workflow
 
 Agent execution contract: follow [docs/agent-workflow.md](./docs/agent-workflow.md).
 It defines stop conditions, subagent ownership, evidence requirements, and the
@@ -359,12 +356,15 @@ bun run build
 If only a focused subsystem changed, run its focused test during iteration, but run the complete suite before merging.
 
 For wire-level or state-machine changes, also run the external suite against the local server:
+
 # Terminal 1
+
 bun run dev:server
 
 # Terminal 2
+
 bun run test:conformance:h2spec -- \
-  -h 127.0.0.1 -p 8080 http2 hpack generic
+-h 127.0.0.1 -p 8080 http2 hpack generic
 
 Then use independent interoperability checks:
 nghttp -nv http://127.0.0.1:8080/
@@ -414,37 +414,36 @@ A task is complete only when:
 
 Keep the implementation grouped by protocol responsibility, not by runtime. Add folders only when they represent a real subsystem.
 src/
-  frame/           # Frame types, envelope codec, control-frame codecs
-  connection/      # Connection and stream state, settings, flow control
-  hpack/           # HPACK encoder/decoder, tables, integer/string/Huffman
-  http/            # Header assembly, field validation, HTTP request/response mapping
-  runtime/
-    node/          # node:net and node:tls adapter only
-    bun/           # Future Bun adapter
-    deno/          # Future Deno adapter
-  index.ts         # Public exports
+frame/ # Frame types, envelope codec, control-frame codecs
+connection/ # Connection and stream state, settings, flow control
+hpack/ # HPACK encoder/decoder, tables, integer/string/Huffman
+http/ # Header assembly, field validation, HTTP request/response mapping
+runtime/
+node/ # node:net and node:tls adapter only
+bun/ # Future Bun adapter
+deno/ # Future Deno adapter
+index.ts # Public exports
 
 tests/
-  frame/
-  rfc9113/
-  connection/
-  hpack/
-  http/
-  server/
-  fuzz/
-  fixtures/
-  helpers/
+frame/
+rfc9113/
+connection/
+hpack/
+http/
+server/
+fuzz/
+fixtures/
+helpers/
 
 examples/
 docs/
-  conformance.md
-  conformance-results.md
-  rfc-coverage.md
-  decisions/        # Short ADRs for non-obvious architecture decisions
+conformance.md
+conformance-results.md
+rfc-coverage.md
+decisions/ # Short ADRs for non-obvious architecture decisions
 bench/
 
-The tree is a target organization. Do not move files only to match the diagram if doing so creates noisy churn; move them when a subsystem is ready to be separated.
-8. Required test layers
+The tree is a target organization. Do not move files only to match the diagram if doing so creates noisy churn; move them when a subsystem is ready to be separated. 8. Required test layers
 
     Unit tests: deterministic tests for every codec, validator, state transition, and error mapping.
     RFC vectors: official examples and boundary conditions, especially HPACK Appendix B/C and HTTP/2 frame/connection rules.
@@ -455,8 +454,7 @@ The tree is a target organization. Do not move files only to match the diagram i
     Resilience: disconnects, slow peers, timeout, cancellation, flow-control stalls, and repeated connection churn.
     Performance: isolated benchmark suite with fixed workload and environment metadata.
 
-Never use a single test layer as proof of overall correctness. Unit tests prove local logic, interop proves selected wire compatibility, conformance checks RFC behaviors, and soak/fault tests expose lifecycle defects.
-9. Performance and memory rules
+Never use a single test layer as proof of overall correctness. Unit tests prove local logic, interop proves selected wire compatibility, conformance checks RFC behaviors, and soak/fault tests expose lifecycle defects. 9. Performance and memory rules
 
     Do not use a benchmark as a conformance test or a conformance test as a benchmark.
     Avoid concatenating buffers repeatedly in hot paths; prefer bounded incremental parsing and explicit ownership/lifetime rules.

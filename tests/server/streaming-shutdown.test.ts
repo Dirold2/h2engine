@@ -57,10 +57,7 @@ async function within<T>(promise: Promise<T>, timeoutMs = 1500): Promise<T> {
 
 async function waitForClose(socket: Socket, timeoutMs = 1500) {
   if (socket.destroyed) return;
-  await within(
-    new Promise<void>((resolve) => socket.once("close", () => resolve())),
-    timeoutMs,
-  );
+  await within(new Promise<void>((resolve) => socket.once("close", () => resolve())), timeoutMs);
   expect(socket.destroyed).toBe(true);
 }
 
@@ -79,9 +76,7 @@ async function* chunks(...parts: Uint8Array[]) {
 
 /** Advertises a zero initial stream window so response DATA cannot be sent. */
 function zeroStreamWindow(socket: Socket) {
-  socket.write(
-    encodeFrame(encodeSettings([{ id: Http2SettingId.INITIAL_WINDOW_SIZE, value: 0 }])),
-  );
+  socket.write(encodeFrame(encodeSettings([{ id: Http2SettingId.INITIAL_WINDOW_SIZE, value: 0 }])));
 }
 
 describe("graceful shutdown with streaming response producers", () => {

@@ -1,12 +1,12 @@
 {
   "name": "h2engine",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Lightweight, runtime-independent HTTP/2 protocol engine",
   "keywords": [
     "h2",
-    "http2",
     "hpack",
     "http/2",
+    "http2",
     "http2-engine",
     "multiplexing",
     "networking",

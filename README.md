@@ -43,12 +43,23 @@ A lightweight, runtime-independent HTTP/2 protocol engine.
 
 ### Node runtime adapter
 
-The `h2engine/node` subpath exposes a cleartext prior-knowledge TCP listener built
-on `node:net`, not `node:http2`. It validates the client preface, handles SETTINGS
-and PING acknowledgements, tracks streams, applies flow-control windows, and maps
+The `h2engine/node` subpath exposes a TCP/TLS listener built on `node:net` and
+`node:tls` (not `node:http2`), plus `node:cluster` worker support (`workers > 1`,
+`SCHED_NONE`). Prior-knowledge cleartext and TLS/ALPN (`h2` advertised first)
+are supported. It validates the client preface, handles SETTINGS and PING
+acknowledgements, tracks streams, applies flow-control windows, and maps
 connection errors to GOAWAY and stream errors to RST_STREAM. Graceful shutdown
 sends GOAWAY, allows active streams to finish, and force-closes remaining sockets
 after `shutdownTimeoutMs` (30 seconds by default; `0` disables the deadline).
+
+A bounded per-connection TLS write scheduler (WP7) serializes HEADERS encoding,
+coalesced DATA writes, control frames, and queued responses through one FIFO
+with `writeBlocked` + `inFlightBytes` backpressure, `WriteSlot` reuse, and
+exact-once teardown accounting. Its numeric budgets (`G = 8 MiB`,
+`Q_conn = 1 MiB`, `inFlight = 256 KiB/conn`, `reservedPerProducer = 64 KiB`)
+are **design parameters**, not proven memory bounds independent of kernel/TLS
+pending buffers; slow-client TLS soak found 0 protocol errors and bounded RSS,
+but did not establish a universal upper bound.
 
 Automatic ACKs, stream-error RST_STREAM, and graceful GOAWAY share a bounded
 128-frame FIFO while an outbound field block is open. GOAWAY waits for
@@ -78,15 +89,16 @@ acknowledged immediately and not retained. `onRequest` still fires at request
 completion in either mode.
 
 `connection.sendResponse(streamId, status, body)` sends a final response. It
-emits one HEADERS frame carrying `:status`, copies `body`, and splits it into DATA
-frames bounded by the peer's `SETTINGS_MAX_FRAME_SIZE`, the connection send
+emits one HEADERS frame carrying `:status`, copies `body` into an engine-owned
+buffer before returning (never retaining the caller's body), and splits it into
+DATA frames bounded by the peer's `SETTINGS_MAX_FRAME_SIZE`, the connection send
 window, and the stream send window. When either window has no credit, bytes are
 queued and resume on the next peer SETTINGS/WINDOW_UPDATE or socket `drain`;
-queues are drained round-robin across streams. The connection-wide queue is
-capped at 1 MiB, counted from accept until release; overflow throws `RangeError`.
-Statuses 204 and 304 require an empty body, and callers must omit the body for
-HEAD responses. Callback exceptions are reported through `onError`, never
-converted into protocol failures.
+queues are drained round-robin across streams. Queued/ready bytes are capped by
+`Q_conn = 1 MiB` and the `G = 8 MiB` per-connection response budget (design
+parameters); overflow throws `RangeError`. Statuses 204 and 304 require an empty
+body, and callers must omit the body for HEAD responses. Callback exceptions are
+reported through `onError`, never converted into protocol failures.
 
 `connection.sendResponseStream(streamId, status, body, options?)` is the
 incremental form. It sends response HEADERS first, then pulls chunks from an
@@ -121,8 +133,10 @@ stream is treated as an idle-stream protocol error.
 ## Not implemented yet
 
 - Host/authority consistency and full request-target grammar.
-- TLS/ALPN and Bun/Deno runtime adapters.
+- Native Bun/Deno runtime adapters (Bun and Deno can run the Node adapter via
+  their Node compatibility layers; see Stage 31 of the functional audit).
 - Client-side connection pool and reconnect policy.
+- Server push, informational 1xx responses, and extended CONNECT.
 
 The Node listener dispatches validated requests and schedules flow-controlled,
 buffered or streaming responses, but it is not yet a general-purpose HTTP/2 web
@@ -159,19 +173,22 @@ HPACK server behavior, but its RFC 7540/7541 suite is not complete proof of RFC
 9113 conformance.
 
 The [2026-12-21 local report](./docs/conformance-results.md) records the baseline
-and subsequent validation stages. The latest local suite passes 337 tests; the
-latest separate h2spec run passes all 145 cases with 0 failures. An independent
-An independent client based on `node:http2` (which uses nghttp2 internally) interoperates with
+and subsequent validation stages. The current tree passes **456 tests in 34 files**
+(`bun run test`), and the latest separate h2spec run passes all **145 cases** with
+0 failures (2026-12-24, Stage 23-D). An independent
+client based on `node:http2` (which uses nghttp2 internally) interoperates with
 the cleartext listener: GET, a 256 KiB POST, streamed responses with trailers,
 64 multiplexed streams, and client stream cancellation all pass. Standalone
 `nghttp`/`h2load` 1.71.0 also ran cleanly: 2000 GETs and 500 POSTs with 256 KiB
 bodies, zero failures. A reproducible throughput/latency comparison against
 `node:http2` lives in [`benchmarks/`](./benchmarks/) and its results in
 [`docs/benchmark-h2engine-vs-node-http2.txt`](./docs/benchmark-h2engine-vs-node-http2.txt).
-After TCP_NODELAY and five agent-driven optimization passes, h2engine is ~1.35x
-**faster** than node:http2 on small responses (~87k vs ~64k req/s) and ~1.19x
-slower on 64 KiB responses (~29k vs ~35k req/s). This is not a
-complete RFC 9113 conformance claim: h2spec targets the RFC 7540/7541 suite.
+Those 2026-12-21 numbers (~1.35x faster on small responses, ~1.19x slower on 64 KiB)
+are a **historical snapshot** of that optimization pass, not the current baseline;
+see `.perf-audit/investigate/stage19/STAGE19-RESULT.md` and
+`.perf-audit/investigate/NATIVE-TLS-PERFORMANCE-FINDINGS.md` for the current
+36-cell matrix and native TLS write-path findings. This is not a complete RFC 9113
+conformance claim: h2spec targets the RFC 7540/7541 suite.
 The report includes exact commands and raw output.
 
 ### Current safety limits
@@ -180,13 +197,15 @@ The Node adapter enables `TCP_NODELAY`; without it, Nagle plus the peer's
 delayed ACK added ~40ms to responses split across HEADERS and DATA writes.
 Responses within the flow-control windows are written with a single coalesced
 socket write.
-Buffered responses are capped by a connection-wide 1 MiB body queue and by both
-HTTP/2 flow-control windows; TCP `write()` backpressure is honored via `drain`.
-Streaming request bodies are bounded per stream (64 KiB by default) and credit
-is restored only as the application reads. Closed-stream records are bounded by
-`maxClosedStreams`. Do not expose this foundation as a production HTTP/2 endpoint
-without the remaining lifecycle cases addressed. See the baseline report for
-resource limits that still need regression tests.
+Buffered responses are capped by the connection-wide `Q_conn = 1 MiB` queue,
+`G = 8 MiB` response budget, and `inFlight = 256 KiB` TLS write cap (all design
+parameters, not proven universal bounds), and by both HTTP/2 flow-control
+windows; TCP `write()` backpressure is honored via `drain` and TLS via the
+write scheduler. Streaming request bodies are bounded per stream (64 KiB by
+default) and credit is restored only as the application reads. Closed-stream
+records are bounded by `maxClosedStreams`. Do not expose this foundation as a
+production HTTP/2 endpoint without the remaining lifecycle cases addressed. See
+the baseline report for resource limits that still need regression tests.
 
 ## HPACK API
 

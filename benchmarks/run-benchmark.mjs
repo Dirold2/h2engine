@@ -78,9 +78,12 @@ function rssKiB(pid) {
 function runH2load(port, requests, clients, streams) {
   return new Promise((resolve, reject) => {
     const args = [
-      "-n", String(requests),
-      "-c", String(clients),
-      "-m", String(streams),
+      "-n",
+      String(requests),
+      "-c",
+      String(clients),
+      "-m",
+      String(streams),
       `http://127.0.0.1:${port}/`,
     ];
     const child = spawn(H2LOAD, args, { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] });
@@ -136,11 +139,15 @@ for (const workload of WORKLOADS) {
 }
 
 console.log("\n=== Benchmark: h2engine vs node:http2 (identical body, h2load client) ===");
-console.log(`Node ${process.version}; h2load ${execFileSync(H2LOAD, ["--version"], { encoding: "utf8" }).trim()}`);
+console.log(
+  `Node ${process.version}; h2load ${execFileSync(H2LOAD, ["--version"], { encoding: "utf8" }).trim()}`,
+);
 console.log(`Warmup ${WARMUP} requests; ${ROUNDS} measured rounds; RSS sampled after load.\n`);
 for (const result of results) {
   const rps = result.rounds.map((r) => r.rps);
   const median = [...rps].sort((a, b) => a - b)[Math.floor(rps.length / 2)];
   const last = result.rounds[result.rounds.length - 1];
-  console.log(`${result.workload} | ${result.kind.padEnd(10)} | median ${median.toFixed(0)} req/s | p50 ${last.p50}ms p95 ${last.p95}ms p99 ${last.p99}ms | RSS ${result.rss ?? "?"} KiB | failed ${last.failed} errored ${last.errored} timeout ${last.timeout}`);
+  console.log(
+    `${result.workload} | ${result.kind.padEnd(10)} | median ${median.toFixed(0)} req/s | p50 ${last.p50}ms p95 ${last.p95}ms p99 ${last.p99}ms | RSS ${result.rss ?? "?"} KiB | failed ${last.failed} errored ${last.errored} timeout ${last.timeout}`,
+  );
 }

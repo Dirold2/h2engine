@@ -140,12 +140,17 @@ describe("response headers", () => {
       port: 0,
       host: "127.0.0.1",
       onRequestStream(req, _body, conn) {
-        void conn.sendResponseStream(req.streamId, 200, (async function* () {
-          yield new TextEncoder().encode("abc");
-        })(), {
-          headers: [{ name: "content-type", value: "text/plain" }],
-          trailers: [{ name: "x-checksum", value: "1234" }],
-        });
+        void conn.sendResponseStream(
+          req.streamId,
+          200,
+          (async function* () {
+            yield new TextEncoder().encode("abc");
+          })(),
+          {
+            headers: [{ name: "content-type", value: "text/plain" }],
+            trailers: [{ name: "x-checksum", value: "1234" }],
+          },
+        );
       },
     });
     const address = await server.listen();
@@ -154,7 +159,10 @@ describe("response headers", () => {
     const decoder = new FrameDecoder();
     socket.on("data", (chunk: Buffer) => frames.push(...decoder.push(chunk)));
     await new Promise<void>((resolve) => socket.once("connect", resolve));
-    cleanups.push(async () => { socket.destroy(); await server.close(); });
+    cleanups.push(async () => {
+      socket.destroy();
+      await server.close();
+    });
     socket.write(HTTP2_CONNECTION_PREFACE);
     socket.write(encodeFrame(encodeSettings([])));
     await wait(() => frames.filter((f) => f.type === 4).length === 2);
@@ -166,9 +174,7 @@ describe("response headers", () => {
       { name: ":status", value: "200" },
       { name: "content-type", value: "text/plain" },
     ]);
-    expect(hpack.decode(headerBlocks[1]!.payload)).toEqual([
-      { name: "x-checksum", value: "1234" },
-    ]);
+    expect(hpack.decode(headerBlocks[1]!.payload)).toEqual([{ name: "x-checksum", value: "1234" }]);
   });
 
   it.each([
@@ -184,8 +190,9 @@ describe("response headers", () => {
       port: 0,
       host: "127.0.0.1",
       onRequest(req, conn) {
-        expect(() => conn.sendResponse(req.streamId, 200, new Uint8Array(), { headers: [field] }))
-          .toThrow(RangeError);
+        expect(() =>
+          conn.sendResponse(req.streamId, 200, new Uint8Array(), { headers: [field] }),
+        ).toThrow(RangeError);
       },
     });
     return server.close();
@@ -200,20 +207,26 @@ describe("response headers", () => {
   ])("rejects invalid trailer field %j", async (field) => {
     let result: Promise<unknown> | undefined;
     const { socket, frames } = await client((req, conn) => {
-      result = conn.sendResponseStream(
-        req.streamId,
-        200,
-        (async function* () { yield new TextEncoder().encode("a"); })(),
-        { trailers: [field] },
-      ).catch((error: unknown) => error);
+      result = conn
+        .sendResponseStream(
+          req.streamId,
+          200,
+          (async function* () {
+            yield new TextEncoder().encode("a");
+          })(),
+          { trailers: [field] },
+        )
+        .catch((error: unknown) => error);
     });
     socket.write(requestFrame(1, "POST", 4));
-    socket.write(encodeFrame({
-      type: 0,
-      streamId: 1,
-      flags: 1,
-      payload: new TextEncoder().encode("a"),
-    }));
+    socket.write(
+      encodeFrame({
+        type: 0,
+        streamId: 1,
+        flags: 1,
+        payload: new TextEncoder().encode("a"),
+      }),
+    );
     await wait(() => result !== undefined);
     expect(await result).toBeInstanceOf(RangeError);
     expect(frames.filter((f) => f.type === 1)).toHaveLength(0);
@@ -222,20 +235,26 @@ describe("response headers", () => {
   it("rejects oversized trailer blocks before mutating HPACK state", async () => {
     let result: Promise<unknown> | undefined;
     const { socket, frames } = await client((req, conn) => {
-      result = conn.sendResponseStream(
-        req.streamId,
-        200,
-        (async function* () { yield new TextEncoder().encode("a"); })(),
-        { trailers: [{ name: "x-trailer", value: "x".repeat(20_000) }] },
-      ).catch((error: unknown) => error);
+      result = conn
+        .sendResponseStream(
+          req.streamId,
+          200,
+          (async function* () {
+            yield new TextEncoder().encode("a");
+          })(),
+          { trailers: [{ name: "x-trailer", value: "x".repeat(20_000) }] },
+        )
+        .catch((error: unknown) => error);
     });
     socket.write(requestFrame(1, "POST", 4));
-    socket.write(encodeFrame({
-      type: 0,
-      streamId: 1,
-      flags: 1,
-      payload: new TextEncoder().encode("a"),
-    }));
+    socket.write(
+      encodeFrame({
+        type: 0,
+        streamId: 1,
+        flags: 1,
+        payload: new TextEncoder().encode("a"),
+      }),
+    );
     await wait(() => result !== undefined);
     expect(await result).toBeInstanceOf(RangeError);
     await wait(() => frames.some((f) => f.type === 1));

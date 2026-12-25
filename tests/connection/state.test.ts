@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Http2ConnectionState } from "../../src/connection/state.js";
 import { Http2ErrorCode, Http2ProtocolError } from "../../src/errors.js";
-import {
-  encodeSettings,
-  encodeWindowUpdate,
-  Http2SettingId,
-} from "../../src/frame/control.js";
+import { encodeSettings, encodeWindowUpdate, Http2SettingId } from "../../src/frame/control.js";
 import { Http2FrameType } from "../../src/frame/types.js";
 import type { Http2Frame } from "../../src/frame/types.js";
 
@@ -33,11 +29,7 @@ function openStream(state: Http2ConnectionState, streamId = 1, flags = 0): void 
   state.receive(frame(Http2FrameType.HEADERS, streamId, 0x4 | flags));
 }
 
-function expectProtocolError(
-  callback: () => void,
-  code: Http2ErrorCode,
-  streamId?: number,
-): void {
+function expectProtocolError(callback: () => void, code: Http2ErrorCode, streamId?: number): void {
   try {
     callback();
     throw new Error("Expected Http2ProtocolError");
@@ -51,9 +43,7 @@ function expectProtocolError(
 describe("Http2ConnectionState", () => {
   it("returns the validated field fragment for HEADERS and undefined for other frames", () => {
     const state = ready();
-    const fragment = state.receive(
-      frame(Http2FrameType.HEADERS, 1, 0x4, Uint8Array.of(0x88)),
-    );
+    const fragment = state.receive(frame(Http2FrameType.HEADERS, 1, 0x4, Uint8Array.of(0x88)));
     expect(fragment).toEqual(Uint8Array.of(0x88));
     expect(state.receive(frame(Http2FrameType.PING, 0, 0, new Uint8Array(8)))).toBeUndefined();
   });
@@ -93,10 +83,7 @@ describe("Http2ConnectionState", () => {
     expect(state.pendingSettingsAcknowledgements).toBe(1);
     state.sent(encodeSettings([], true));
     expect(state.pendingSettingsAcknowledgements).toBe(0);
-    expectProtocolError(
-      () => state.sent(encodeSettings([], true)),
-      Http2ErrorCode.PROTOCOL_ERROR,
-    );
+    expectProtocolError(() => state.sent(encodeSettings([], true)), Http2ErrorCode.PROTOCOL_ERROR);
   });
 
   it("treats absent streams as idle even when their IDs are below the latest peer ID", () => {
@@ -121,14 +108,8 @@ describe("Http2ConnectionState", () => {
     openStream(state, 1);
     openStream(state, 5);
     expect(state.lastAcceptedPeerStreamId).toBe(5);
-    expectProtocolError(
-      () => openStream(state, 3),
-      Http2ErrorCode.PROTOCOL_ERROR,
-    );
-    expectProtocolError(
-      () => openStream(state, 6),
-      Http2ErrorCode.PROTOCOL_ERROR,
-    );
+    expectProtocolError(() => openStream(state, 3), Http2ErrorCode.PROTOCOL_ERROR);
+    expectProtocolError(() => openStream(state, 6), Http2ErrorCode.PROTOCOL_ERROR);
   });
 
   it("tracks the remote half-close on END_STREAM", () => {
@@ -311,18 +292,10 @@ describe("Http2ConnectionState", () => {
       maxConcurrentStreams: 1,
     });
     openStream(state, 1);
-    expectProtocolError(
-      () => openStream(state, 3),
-      Http2ErrorCode.REFUSED_STREAM,
-      3,
-    );
+    expectProtocolError(() => openStream(state, 3), Http2ErrorCode.REFUSED_STREAM, 3);
     expect(state.lastAcceptedPeerStreamId).toBe(1);
     expect(state.lastSeenPeerStreamId).toBe(3);
-    expectProtocolError(
-      () => openStream(state, 3),
-      Http2ErrorCode.STREAM_CLOSED,
-      3,
-    );
+    expectProtocolError(() => openStream(state, 3), Http2ErrorCode.STREAM_CLOSED, 3);
   });
 
   it.each(["concurrency", "draining"] as const)(
@@ -339,7 +312,9 @@ describe("Http2ConnectionState", () => {
       state.closeStream(3);
       expect(() => state.receive(frame(Http2FrameType.CONTINUATION, 3))).not.toThrow();
       expect(() => state.receive(frame(Http2FrameType.CONTINUATION, 3, 0x4))).not.toThrow();
-      expect(() => state.receive(frame(Http2FrameType.PING, 0, 0, new Uint8Array(8)))).not.toThrow();
+      expect(() =>
+        state.receive(frame(Http2FrameType.PING, 0, 0, new Uint8Array(8))),
+      ).not.toThrow();
       expect(state.getStream(3)?.state).toBe("closed");
       expect(state.activeStreamCount).toBe(1);
       expect(state.lastAcceptedPeerStreamId).toBe(1);
@@ -357,7 +332,10 @@ describe("Http2ConnectionState", () => {
         1,
       );
       expectProtocolError(
-        () => state.receive(frame(type, type === Http2FrameType.CONTINUATION ? 3 : 0, 0, new Uint8Array(8))),
+        () =>
+          state.receive(
+            frame(type, type === Http2FrameType.CONTINUATION ? 3 : 0, 0, new Uint8Array(8)),
+          ),
         Http2ErrorCode.PROTOCOL_ERROR,
       );
     },
@@ -365,11 +343,7 @@ describe("Http2ConnectionState", () => {
 
   it("does not expect CONTINUATION after refusing a complete header block", () => {
     const state = ready({ maxConcurrentStreams: 0 });
-    expectProtocolError(
-      () => openStream(state, 1),
-      Http2ErrorCode.REFUSED_STREAM,
-      1,
-    );
+    expectProtocolError(() => openStream(state, 1), Http2ErrorCode.REFUSED_STREAM, 1);
     expect(() => state.receive(frame(Http2FrameType.PING, 0, 0, new Uint8Array(8)))).not.toThrow();
     expectProtocolError(
       () => state.receive(frame(Http2FrameType.CONTINUATION, 1, 0x4)),
@@ -408,13 +382,13 @@ describe("Http2ConnectionState", () => {
       localSettings: [{ id: Http2SettingId.MAX_CONCURRENT_STREAMS, value: 1 }],
       maxConcurrentStreams: 1,
     });
-    state.sent(encodeSettings([
-      { id: Http2SettingId.MAX_CONCURRENT_STREAMS, value: 2 },
-      { id: Http2SettingId.MAX_FRAME_SIZE, value: 32_768 },
-    ]));
-    state.receive(encodeSettings([
-      { id: Http2SettingId.MAX_FRAME_SIZE, value: 65_536 },
-    ]));
+    state.sent(
+      encodeSettings([
+        { id: Http2SettingId.MAX_CONCURRENT_STREAMS, value: 2 },
+        { id: Http2SettingId.MAX_FRAME_SIZE, value: 32_768 },
+      ]),
+    );
+    state.receive(encodeSettings([{ id: Http2SettingId.MAX_FRAME_SIZE, value: 65_536 }]));
 
     expect(state.maxInboundFrameSize).toBe(32_768);
     expect(state.maxOutboundFrameSize).toBe(65_536);
@@ -430,9 +404,7 @@ describe("Http2ConnectionState", () => {
     expect(state.getStream(1)?.receiveWindow).toBe(0x7fff_ffff);
 
     expectProtocolError(
-      () => state.sent(encodeSettings([
-        { id: Http2SettingId.INITIAL_WINDOW_SIZE, value: 65_536 },
-      ])),
+      () => state.sent(encodeSettings([{ id: Http2SettingId.INITIAL_WINDOW_SIZE, value: 65_536 }])),
       Http2ErrorCode.FLOW_CONTROL_ERROR,
     );
     expect(state.getStream(1)?.receiveWindow).toBe(0x7fff_ffff);
@@ -452,9 +424,8 @@ describe("Http2ConnectionState", () => {
     expect(state.getStream(1)?.sendWindow).toBe(0x7fff_ffff);
 
     expectProtocolError(
-      () => state.receive(encodeSettings([
-        { id: Http2SettingId.INITIAL_WINDOW_SIZE, value: 65_536 },
-      ])),
+      () =>
+        state.receive(encodeSettings([{ id: Http2SettingId.INITIAL_WINDOW_SIZE, value: 65_536 }])),
       Http2ErrorCode.FLOW_CONTROL_ERROR,
     );
     expect(state.getStream(1)?.sendWindow).toBe(0x7fff_ffff);
@@ -502,9 +473,7 @@ describe("Http2ConnectionState", () => {
     state.sent(frame(Http2FrameType.DATA, 1, 0, new Uint8Array(16_384)));
     state.sent(frame(Http2FrameType.DATA, 1, 0, new Uint8Array(16_384)));
     state.sent(frame(Http2FrameType.DATA, 1, 0, new Uint8Array(16_383)));
-    state.receive(encodeSettings([
-      { id: Http2SettingId.INITIAL_WINDOW_SIZE, value: 1 },
-    ]));
+    state.receive(encodeSettings([{ id: Http2SettingId.INITIAL_WINDOW_SIZE, value: 1 }]));
     expect(state.getStream(1)?.sendWindow).toBe(-65_534);
   });
 
@@ -517,23 +486,16 @@ describe("Http2ConnectionState", () => {
 
     expect(state.connectionReceiveWindow).toBe(65_535 + 1_024);
     expect(state.getStream(1)?.receiveWindow).toBe(65_535 + 2_048);
-    expectProtocolError(
-      () => state.sent(encodeWindowUpdate(3, 1)),
-      Http2ErrorCode.PROTOCOL_ERROR,
-    );
+    expectProtocolError(() => state.sent(encodeWindowUpdate(3, 1)), Http2ErrorCode.PROTOCOL_ERROR);
   });
 
   it("detects connection send-window overflow", () => {
     const state = ready();
     expectProtocolError(
-      () => state.receive(
-        frame(
-          Http2FrameType.WINDOW_UPDATE,
-          0,
-          0,
-          Uint8Array.of(0x7f, 0xff, 0xff, 0xff),
+      () =>
+        state.receive(
+          frame(Http2FrameType.WINDOW_UPDATE, 0, 0, Uint8Array.of(0x7f, 0xff, 0xff, 0xff)),
         ),
-      ),
       Http2ErrorCode.FLOW_CONTROL_ERROR,
     );
   });
@@ -542,14 +504,10 @@ describe("Http2ConnectionState", () => {
     const state = ready();
     openStream(state);
     expectProtocolError(
-      () => state.receive(
-        frame(
-          Http2FrameType.WINDOW_UPDATE,
-          1,
-          0,
-          Uint8Array.of(0x7f, 0xff, 0xff, 0xff),
+      () =>
+        state.receive(
+          frame(Http2FrameType.WINDOW_UPDATE, 1, 0, Uint8Array.of(0x7f, 0xff, 0xff, 0xff)),
         ),
-      ),
       Http2ErrorCode.FLOW_CONTROL_ERROR,
       1,
     );
@@ -603,11 +561,7 @@ describe("Http2ConnectionState", () => {
   it("refuses new streams after local draining begins", () => {
     const state = ready();
     state.beginDrain();
-    expectProtocolError(
-      () => openStream(state, 1),
-      Http2ErrorCode.REFUSED_STREAM,
-      1,
-    );
+    expectProtocolError(() => openStream(state, 1), Http2ErrorCode.REFUSED_STREAM, 1);
     expect(state.lastAcceptedPeerStreamId).toBe(0);
     expect(state.lastSeenPeerStreamId).toBe(1);
   });

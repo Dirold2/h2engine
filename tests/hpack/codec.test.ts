@@ -12,19 +12,28 @@ interface RfcVector {
   readonly headers: readonly (readonly [string, string])[];
   readonly dynamicTableSize: number;
 }
-interface RfcFixture { readonly vectors: readonly RfcVector[] }
+interface RfcFixture {
+  readonly vectors: readonly RfcVector[];
+}
 
-const fixture = JSON.parse(readFileSync(new URL("../fixtures/hpack-rfc7541.json", import.meta.url), "utf8")) as RfcFixture;
-const plainFixture = JSON.parse(readFileSync(new URL("../fixtures/hpack-rfc7541-c3.json", import.meta.url), "utf8")) as RfcFixture;
+const fixture = JSON.parse(
+  readFileSync(new URL("../fixtures/hpack-rfc7541.json", import.meta.url), "utf8"),
+) as RfcFixture;
+const plainFixture = JSON.parse(
+  readFileSync(new URL("../fixtures/hpack-rfc7541-c3.json", import.meta.url), "utf8"),
+) as RfcFixture;
 function hexBytes(value: string): Uint8Array {
   const clean = value.replace(/\s+/g, "");
   const result = new Uint8Array(clean.length / 2);
-  for (let index = 0; index < result.length; index += 1) result[index] = Number.parseInt(clean.slice(index * 2, index * 2 + 2), 16);
+  for (let index = 0; index < result.length; index += 1)
+    result[index] = Number.parseInt(clean.slice(index * 2, index * 2 + 2), 16);
   return result;
 }
 function expectCompressionError(callback: () => void): void {
-  try { callback(); throw new Error("Expected a compression error"); }
-  catch (error) {
+  try {
+    callback();
+    throw new Error("Expected a compression error");
+  } catch (error) {
     expect(error).toBeInstanceOf(Http2ProtocolError);
     expect((error as Http2ProtocolError).code).toBe(Http2ErrorCode.COMPRESSION_ERROR);
     expect((error as Http2ProtocolError).streamId).toBeUndefined();
@@ -72,27 +81,37 @@ describe("HPACK codec", () => {
     const decoder = new HpackDecoder();
     const blocks: HpackHeaderField[][] = [
       [
-        { name: ":method", value: "GET" }, { name: ":scheme", value: "https" },
-        { name: ":path", value: "/catalog" }, { name: ":authority", value: "example.test" },
+        { name: ":method", value: "GET" },
+        { name: ":scheme", value: "https" },
+        { name: ":path", value: "/catalog" },
+        { name: ":authority", value: "example.test" },
         { name: "cache-control", value: "no-cache" },
       ],
       [
-        { name: ":method", value: "GET" }, { name: ":scheme", value: "https" },
-        { name: ":path", value: "/catalog" }, { name: ":authority", value: "example.test" },
+        { name: ":method", value: "GET" },
+        { name: ":scheme", value: "https" },
+        { name: ":path", value: "/catalog" },
+        { name: ":authority", value: "example.test" },
         { name: "cache-control", value: "no-cache" },
       ],
     ];
     for (const fields of blocks) {
       const decoded = decoder.decode(encoder.encode(fields));
-      expect(decoded.map(({ name, value }) => [name, value])).toEqual(fields.map(({ name, value }) => [name, value]));
+      expect(decoded.map(({ name, value }) => [name, value])).toEqual(
+        fields.map(({ name, value }) => [name, value]),
+      );
     }
   });
 
   it("never indexes sensitive fields", () => {
     const encoder = new HpackEncoder();
     const decoder = new HpackDecoder();
-    const block = encoder.encode([{ name: "authorization", value: "Bearer secret", sensitive: true }]);
-    expect(decoder.decode(block)).toEqual([{ name: "authorization", value: "Bearer secret", neverIndexed: true }]);
+    const block = encoder.encode([
+      { name: "authorization", value: "Bearer secret", sensitive: true },
+    ]);
+    expect(decoder.decode(block)).toEqual([
+      { name: "authorization", value: "Bearer secret", neverIndexed: true },
+    ]);
     expect(encoder.dynamicTable.length).toBe(0);
   });
 
@@ -164,7 +183,9 @@ describe("HPACK codec", () => {
   });
 
   it("rejects table-size updates above the configured limit", () => {
-    expectCompressionError(() => new HpackDecoder({ maxTableSize: 128 }).decode(Uint8Array.of(0x3f, 0x62)));
+    expectCompressionError(() =>
+      new HpackDecoder({ maxTableSize: 128 }).decode(Uint8Array.of(0x3f, 0x62)),
+    );
   });
 
   it("enforces the decoded header-list limit", () => {

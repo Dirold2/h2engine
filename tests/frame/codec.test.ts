@@ -10,12 +10,7 @@ import {
 } from "../../src/index.js";
 import { expectHttp2Error } from "../helpers/expectHttp2Error.js";
 
-function frame(
-  type: number,
-  streamId: number,
-  payload: Uint8Array,
-  flags = 0,
-) {
+function frame(type: number, streamId: number, payload: Uint8Array, flags = 0) {
   return { type, streamId, payload, flags };
 }
 
@@ -51,10 +46,7 @@ describe("HTTP/2 frame codec", () => {
     combined.set(second, first.byteLength);
 
     const decoded = new FrameDecoder().push(combined);
-    expect(decoded.map(({ type }) => type)).toEqual([
-      Http2FrameType.PING,
-      Http2FrameType.DATA,
-    ]);
+    expect(decoded.map(({ type }) => type)).toEqual([Http2FrameType.PING, Http2FrameType.DATA]);
   });
 
   it("masks the reserved stream-id bit when decoding", () => {
@@ -81,7 +73,9 @@ describe("HTTP/2 frame codec", () => {
 
   it("rejects an incomplete frame at end of input", () => {
     const decoder = new FrameDecoder();
-    decoder.push(encodeFrame(frame(Http2FrameType.DATA, 1, new Uint8Array([1, 2]))).subarray(0, 10));
+    decoder.push(
+      encodeFrame(frame(Http2FrameType.DATA, 1, new Uint8Array([1, 2]))).subarray(0, 10),
+    );
 
     expect(() => decoder.finish()).toThrow(Http2ProtocolError);
   });
@@ -94,8 +88,8 @@ describe("HTTP/2 frame codec", () => {
   });
 
   it("rejects invalid stream identifiers during encoding", () => {
-    expect(() =>
-      encodeFrame(frame(Http2FrameType.DATA, 0x8000_0000, new Uint8Array(0))),
-    ).toThrow(RangeError);
+    expect(() => encodeFrame(frame(Http2FrameType.DATA, 0x8000_0000, new Uint8Array(0)))).toThrow(
+      RangeError,
+    );
   });
 });

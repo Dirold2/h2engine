@@ -31,7 +31,11 @@ function request(
   method: string,
   path = "/",
   body?: string,
-): Promise<{ status: number; body: string; trailers: Record<string, string | string[] | undefined> }> {
+): Promise<{
+  status: number;
+  body: string;
+  trailers: Record<string, string | string[] | undefined>;
+}> {
   return new Promise((resolve, reject) => {
     const stream: ClientHttp2Stream = client.request({
       ":method": method,

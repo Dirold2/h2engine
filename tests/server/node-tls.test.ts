@@ -53,10 +53,7 @@ interface TlsClientResult {
   readonly closed: Promise<void>;
 }
 
-async function tlsClient(
-  port: number,
-  options: ConnectionOptions = {},
-): Promise<TlsClientResult> {
+async function tlsClient(port: number, options: ConnectionOptions = {}): Promise<TlsClientResult> {
   const socket = connectTls({
     host: "127.0.0.1",
     port,
@@ -71,13 +68,17 @@ async function tlsClient(
   socket.on("data", (chunk: Buffer) => frames.push(...decoder.push(chunk)));
   socket.on("error", (error: Error) => errors.push(error));
   let resolveClosed: () => void = () => {};
-  const closed = new Promise<void>((resolve) => { resolveClosed = resolve; });
+  const closed = new Promise<void>((resolve) => {
+    resolveClosed = resolve;
+  });
   socket.on("close", () => resolveClosed());
   await new Promise<void>((resolve, reject) => {
     socket.once("secureConnect", resolve);
     socket.once("error", reject);
   });
-  cleanups.push(async () => { socket.destroy(); });
+  cleanups.push(async () => {
+    socket.destroy();
+  });
   return { socket, frames, errors, closed };
 }
 
@@ -106,7 +107,9 @@ describe("Node HTTP/2 server TLS + ALPN", () => {
         res.end("secure");
       });
       const address = await server.listen();
-      cleanups.push(async () => { await server.close(); });
+      cleanups.push(async () => {
+        await server.close();
+      });
       const { socket, frames } = await tlsClient(address.port);
       expect(socket.alpnProtocol).toBe("h2");
       expect(socket.getProtocol()).toBe(version);
@@ -128,7 +131,9 @@ describe("Node HTTP/2 server TLS + ALPN", () => {
     });
     server.on("request", (_req, res) => res.end("ok"));
     const address = await server.listen();
-    cleanups.push(async () => { await server.close(); });
+    cleanups.push(async () => {
+      await server.close();
+    });
     const h2 = await tlsClient(address.port, { ALPNProtocols: ["http/1.1", "h2"] });
     expect(h2.socket.alpnProtocol).toBe("h2");
     h2.socket.write(HTTP2_CONNECTION_PREFACE);
@@ -145,11 +150,17 @@ describe("Node HTTP/2 server TLS + ALPN", () => {
       port: 0,
       host: "127.0.0.1",
       tls: baseTlsOptions({ ALPNProtocols: ["h2", "http/1.1"] }),
-      onError(error) { errors.push(error); },
-      onConnection() { connections += 1; },
+      onError(error) {
+        errors.push(error);
+      },
+      onConnection() {
+        connections += 1;
+      },
     });
     const address = await server.listen();
-    cleanups.push(async () => { await server.close(); });
+    cleanups.push(async () => {
+      await server.close();
+    });
     const { socket, frames, closed } = await tlsClient(address.port, {
       ALPNProtocols: ["http/1.1"],
     });
@@ -167,11 +178,17 @@ describe("Node HTTP/2 server TLS + ALPN", () => {
       port: 0,
       host: "127.0.0.1",
       tls: baseTlsOptions(),
-      onError(error) { errors.push(error); },
-      onConnection() { connections += 1; },
+      onError(error) {
+        errors.push(error);
+      },
+      onConnection() {
+        connections += 1;
+      },
     });
     const address = await server.listen();
-    cleanups.push(async () => { await server.close(); });
+    cleanups.push(async () => {
+      await server.close();
+    });
     const { socket, frames, closed } = await tlsClient(address.port, {
       ALPNProtocols: [],
     });
@@ -189,7 +206,9 @@ describe("Node HTTP/2 server TLS + ALPN", () => {
       tls: { key: fixture("untrusted.key"), cert: fixture("untrusted.crt") },
     });
     const address = await server.listen();
-    cleanups.push(async () => { await server.close(); });
+    cleanups.push(async () => {
+      await server.close();
+    });
     const socket = connectTls({
       host: "127.0.0.1",
       port: address.port,
@@ -198,7 +217,9 @@ describe("Node HTTP/2 server TLS + ALPN", () => {
       ALPNProtocols: ["h2"],
     });
     socket.on("error", () => {});
-    cleanups.push(async () => { socket.destroy(); });
+    cleanups.push(async () => {
+      socket.destroy();
+    });
     const error = await new Promise<Error>((resolve) => {
       socket.once("error", resolve);
     });
@@ -216,7 +237,9 @@ describe("Node HTTP/2 server TLS + ALPN", () => {
         rejectUnauthorized: true,
       }),
       onError() {},
-      onConnection() { connections += 1; },
+      onConnection() {
+        connections += 1;
+      },
     });
     server.on("request", (req, res) => {
       const peer = (req.socket as TLSSocket).getPeerCertificate();
@@ -224,7 +247,9 @@ describe("Node HTTP/2 server TLS + ALPN", () => {
       res.end(Array.isArray(cn) ? (cn[0] ?? "none") : (cn ?? "none"));
     });
     const address = await server.listen();
-    cleanups.push(async () => { await server.close(); });
+    cleanups.push(async () => {
+      await server.close();
+    });
 
     const good = await tlsClient(address.port, { key: CLIENT_KEY, cert: CLIENT_CERT });
     good.socket.write(HTTP2_CONNECTION_PREFACE);
@@ -248,8 +273,12 @@ describe("Node HTTP/2 server TLS + ALPN", () => {
     const badFrames: Http2Frame[] = [];
     bad.on("data", (chunk: Buffer) => badFrames.push(...new FrameDecoder().push(chunk)));
     bad.on("error", () => {});
-    cleanups.push(async () => { bad.destroy(); });
-    await new Promise<void>((resolve) => { bad.once("close", resolve); });
+    cleanups.push(async () => {
+      bad.destroy();
+    });
+    await new Promise<void>((resolve) => {
+      bad.once("close", resolve);
+    });
     expect(badFrames).toHaveLength(0);
     expect(connections).toBe(1);
   });
@@ -263,13 +292,19 @@ describe("Node HTTP/2 server TLS + ALPN", () => {
       },
     });
     const address = await server.listen();
-    cleanups.push(async () => { await server.close(); });
+    cleanups.push(async () => {
+      await server.close();
+    });
     const socket = connectTcp(address.port, address.address);
     const frames: Http2Frame[] = [];
     socket.on("data", (chunk: Buffer) => frames.push(...new FrameDecoder().push(chunk)));
     socket.on("error", () => {});
-    cleanups.push(async () => { socket.destroy(); });
-    await new Promise<void>((resolve) => { socket.once("connect", resolve); });
+    cleanups.push(async () => {
+      socket.destroy();
+    });
+    await new Promise<void>((resolve) => {
+      socket.once("connect", resolve);
+    });
     socket.write(HTTP2_CONNECTION_PREFACE);
     socket.write(encodeFrame(encodeSettings([])));
     socket.write(headersFrame(1));

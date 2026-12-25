@@ -149,10 +149,9 @@ describe("Node streaming API", () => {
     socket.write(encodeFrame(encodeWindowUpdate(0, 1024)));
     socket.write(encodeFrame(encodeWindowUpdate(1, 1024)));
     await wait(() => frames.some((f) => f.type === 0 && (f.flags & 1) !== 0));
-    expect(frames.filter((f) => f.type === 0).map((f) => new TextDecoder().decode(f.payload))).toEqual([
-      "blocked",
-      "",
-    ]);
+    expect(
+      frames.filter((f) => f.type === 0).map((f) => new TextDecoder().decode(f.payload)),
+    ).toEqual(["blocked", ""]);
   });
 
   it("sends RST_STREAM CANCEL when a response producer is aborted", async () => {
@@ -198,7 +197,9 @@ describe("Node streaming API", () => {
     await wait(() => frames.filter((f) => f.type === 1 && f.streamId === 1).length === 2);
     const finalHeaders = frames.filter((f) => f.type === 1 && f.streamId === 1)[1]!;
     expect(finalHeaders.flags & 1).toBe(1);
-    expect(new HpackDecoder().decode(finalHeaders.payload)).toEqual([{ name: "x-check", value: "ok" }]);
+    expect(new HpackDecoder().decode(finalHeaders.payload)).toEqual([
+      { name: "x-check", value: "ok" },
+    ]);
     expect(frames.filter((f) => f.type === 0 && (f.flags & 1) !== 0)).toEqual([]);
   });
 
@@ -254,7 +255,9 @@ describe("Node streaming API", () => {
     const rst = frames.find((f) => f.type === 3 && f.streamId === 1)!;
     expect(rst.payload.byteLength).toBe(4);
     await wait(() => frames.filter((f) => f.type === 8 && f.streamId === 0).length >= 1);
-    expect(decodeWindowUpdate(frames.find((f) => f.type === 8 && f.streamId === 0)!).increment).toBe(6);
+    expect(
+      decodeWindowUpdate(frames.find((f) => f.type === 8 && f.streamId === 0)!).increment,
+    ).toBe(6);
   });
 
   it("restores full padded DATA credit for a streaming request body", async () => {
@@ -298,12 +301,14 @@ describe("Node streaming API", () => {
     socket.write(encodeFrame({ type: 1, streamId: 1, flags: 0, payload: payload.subarray(0, 2) }));
     socket.write(encodeFrame({ type: 9, streamId: 1, flags: 4, payload: payload.subarray(2) }));
     socket.write(data(1, new TextEncoder().encode("body")));
-    socket.write(encodeFrame({
-      type: 1,
-      streamId: 1,
-      flags: 5,
-      payload: new HpackEncoder().encode([{ name: "x-trailer", value: "t" }]),
-    }));
+    socket.write(
+      encodeFrame({
+        type: 1,
+        streamId: 1,
+        flags: 5,
+        payload: new HpackEncoder().encode([{ name: "x-trailer", value: "t" }]),
+      }),
+    );
     await wait(() => trailersSeen);
     expect(seen).toEqual(["body"]);
     socket.write(headers(3, 4));
@@ -373,9 +378,10 @@ describe("Node streaming API", () => {
     await Promise.all(producers);
     second.fill(0);
     await wait(() => frames.filter((f) => f.type === 0 && (f.flags & 1) !== 0).length === 2);
-    const byStream = (id: number) => Buffer.concat(
-      frames.filter((f) => f.type === 0 && f.streamId === id).map((f) => Buffer.from(f.payload)),
-    );
+    const byStream = (id: number) =>
+      Buffer.concat(
+        frames.filter((f) => f.type === 0 && f.streamId === id).map((f) => Buffer.from(f.payload)),
+      );
     expect(byStream(1).every((b) => b === 0x11)).toBe(true);
     expect(byStream(3).every((b) => b === 0x22)).toBe(true);
   });

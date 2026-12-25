@@ -9,14 +9,25 @@ const initial = [
   { name: ":path", value: "/" },
 ];
 const block = (length?: string, endStream = false, streamId = 1): DecodedHeaderBlock => ({
-  streamId, endStream,
-  headers: [...initial, ...(length === undefined ? [] : [{ name: "content-length", value: length }])],
+  streamId,
+  endStream,
+  headers: [
+    ...initial,
+    ...(length === undefined ? [] : [{ name: "content-length", value: length }]),
+  ],
 });
-const trailer = (headers = [{ name: "x-checksum", value: "ok" }], endStream = true): DecodedHeaderBlock => ({
-  streamId: 1, endStream, headers,
+const trailer = (
+  headers = [{ name: "x-checksum", value: "ok" }],
+  endStream = true,
+): DecodedHeaderBlock => ({
+  streamId: 1,
+  endStream,
+  headers,
 });
 function malformed(run: () => unknown) {
-  expect(run).toThrowError(expect.objectContaining({ code: Http2ErrorCode.PROTOCOL_ERROR, streamId: 1 }));
+  expect(run).toThrowError(
+    expect.objectContaining({ code: Http2ErrorCode.PROTOCOL_ERROR, streamId: 1 }),
+  );
 }
 
 describe("request lifecycle", () => {
@@ -33,12 +44,20 @@ describe("request lifecycle", () => {
     state.receiveData(1, 3, true);
     malformed(() => state.receiveData(1, 0, true));
   });
-  it.each(["", "-1", "+1", "1, 1", "1.0", "0x10", "1e3", " 1", "1\n"])("rejects invalid length %j", (length) => {
-    malformed(() => new Http2RequestLifecycle().receiveHeaders(block(length)));
-  });
+  it.each(["", "-1", "+1", "1, 1", "1.0", "0x10", "1e3", " 1", "1\n"])(
+    "rejects invalid length %j",
+    (length) => {
+      malformed(() => new Http2RequestLifecycle().receiveHeaders(block(length)));
+    },
+  );
   it("rejects duplicate identical Content-Length fields", () => {
     const input = block("1");
-    malformed(() => new Http2RequestLifecycle().receiveHeaders({ ...input, headers: [...input.headers, { name: "content-length", value: "1" }] }));
+    malformed(() =>
+      new Http2RequestLifecycle().receiveHeaders({
+        ...input,
+        headers: [...input.headers, { name: "content-length", value: "1" }],
+      }),
+    );
   });
   it("preserves precision above Number.MAX_SAFE_INTEGER", () => {
     const state = new Http2RequestLifecycle();
@@ -75,7 +94,9 @@ describe("request lifecycle", () => {
     malformed(() => state.receiveHeaders(trailer()));
   });
   it.each([
-    trailer(initial), trailer([], false), trailer([{ name: "content-length", value: "0" }]),
+    trailer(initial),
+    trailer([], false),
+    trailer([{ name: "content-length", value: "0" }]),
   ])("rejects malformed trailers %j", (input) => {
     const state = new Http2RequestLifecycle();
     state.receiveHeaders(block());
@@ -84,14 +105,17 @@ describe("request lifecycle", () => {
   it("rejects malformed initial headers", () => {
     malformed(() => new Http2RequestLifecycle().receiveHeaders(trailer()));
   });
-  it.each(["discard", "clear"] as const)("releases state with %s without affecting siblings", (method) => {
-    const state = new Http2RequestLifecycle();
-    state.receiveHeaders(block("2"));
-    state.receiveHeaders(block("1", false, 3));
-    if (method === "discard") {
-      state.discard(1);
-      state.receiveData(3, 1, true);
-    } else state.clear();
-    malformed(() => state.receiveData(1, 0, true));
-  });
+  it.each(["discard", "clear"] as const)(
+    "releases state with %s without affecting siblings",
+    (method) => {
+      const state = new Http2RequestLifecycle();
+      state.receiveHeaders(block("2"));
+      state.receiveHeaders(block("1", false, 3));
+      if (method === "discard") {
+        state.discard(1);
+        state.receiveData(3, 1, true);
+      } else state.clear();
+      malformed(() => state.receiveData(1, 0, true));
+    },
+  );
 });

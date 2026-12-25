@@ -2,14 +2,6 @@ import { Http2ErrorCode, Http2ProtocolError } from "../errors.js";
 import type { HpackHeaderField } from "../hpack/types.js";
 import type { DecodedHeaderBlock } from "./header-block.js";
 
-const token = /^[!#$%&'*+.^_`|~0-9a-z-]+$/i;
-// Field names are lowercase ASCII tchar with at most one leading pseudo-header colon.
-const connectAuthority = /^(?:\[[^[\]]+\]|[^:[\]]+):[0-9]+$/;
-const authorityInvalid = /[\s/?#@\\]/;
-const schemeSyntax = /^[a-z][a-z0-9+.-]*$/i;
-const httpScheme = /^(http|https)$/i;
-// oxlint-disable-next-line no-control-regex -- HTTP request targets forbid control bytes.
-const pathInvalid = /[\x00-\x20\x7f#]/;
 const connectionFields = new Set([
   "connection",
   "proxy-connection",
@@ -67,26 +59,26 @@ export function validateRequestHeaders(block: DecodedHeaderBlock): Http2RequestH
   validateFields(block, false, result);
 
   const { method, scheme, path, authority } = result;
-  if (!method || !token.test(method)) fail(block, "Missing or invalid :method");
+  if (!method || !isToken(method)) fail(block, "Missing or invalid :method");
   if (method === "CONNECT") {
     if (scheme !== undefined || path !== undefined || !authority) {
       fail(block, "CONNECT requires :authority and forbids :scheme and :path");
     }
     // Require an explicit decimal port, including for bracketed IP literals.
-    if (!connectAuthority.test(authority) || authorityInvalid.test(authority)) {
+    if (!isValidConnectAuthority(authority)) {
       fail(block, "CONNECT requires a host and explicit port");
     }
   } else {
-    if (scheme === undefined || !schemeSyntax.test(scheme)) {
+    if (scheme === undefined || !isValidScheme(scheme)) {
       fail(block, "Missing or invalid :scheme");
     }
     if (path === undefined) fail(block, "Missing :path");
     if (path === "*" ? method !== "OPTIONS" : path !== "" && !path.startsWith("/")) {
       fail(block, "Invalid :path request-target form");
     }
-    const http = httpScheme.test(scheme);
+    const http = isHttpScheme(scheme);
     if (path === "" && http) fail(block, "Empty HTTP :path");
-    if (pathInvalid.test(path)) fail(block, "Invalid character in :path");
+    if (!isValidPath(path)) fail(block, "Invalid character in :path");
     if (http && authority?.includes("@")) fail(block, "HTTP :authority must not contain userinfo");
   }
   return result;
@@ -162,35 +154,144 @@ function validateFields(
   return headers;
 }
 
+/** RFC 9110 tchar predicate, used for both field names and `:method`. */
+function isTchar(code: number): boolean {
+  return (
+    (code >= 0x61 && code <= 0x7a) ||
+    (code >= 0x41 && code <= 0x5a) ||
+    (code >= 0x30 && code <= 0x39) ||
+    code === 0x21 || // !
+    code === 0x23 || // #
+    code === 0x24 || // $
+    code === 0x25 || // %
+    code === 0x26 || // &
+    code === 0x27 || // '
+    code === 0x2a || // *
+    code === 0x2b || // +
+    code === 0x2d || // -
+    code === 0x2e || // .
+    code === 0x5e || // ^
+    code === 0x5f || // _
+    code === 0x60 || // `
+    code === 0x7c || // |
+    code === 0x7e // ~
+  );
+}
+
+function isToken(value: string): boolean {
+  if (value.length === 0) return false;
+  for (let i = 0; i < value.length; i += 1) {
+    if (!isTchar(value.charCodeAt(i))) return false;
+  }
+  return true;
+}
+
 /** RFC 9110 field-name = token; HTTP/2 additionally requires lowercase ASCII. */
 function isValidFieldName(name: string): boolean {
   let index = name.charCodeAt(0) === 0x3a ? 1 : 0;
   if (index === name.length) return false;
   for (; index < name.length; index += 1) {
     const code = name.charCodeAt(index);
-    if (!(
-      (code >= 0x61 && code <= 0x7a) ||
-      (code >= 0x30 && code <= 0x39) ||
-      code === 0x21 || // !
-      code === 0x23 || // #
-      code === 0x24 || // $
-      code === 0x25 || // %
-      code === 0x26 || // &
-      code === 0x27 || // '
-      code === 0x2a || // *
-      code === 0x2b || // +
-      code === 0x2d || // -
-      code === 0x2e || // .
-      code === 0x5e || // ^
-      code === 0x5f || // _
-      code === 0x60 || // `
-      code === 0x7c || // |
-      code === 0x7e // ~
-    )) {
+    if (!((code >= 0x61 && code <= 0x7a) || (isTchar(code) && (code < 0x41 || code > 0x5a)))) {
       return false;
     }
   }
   return true;
+}
+
+/** `/^[a-z][a-z0-9+.-]*$/i` without RegExp. */
+function isValidScheme(scheme: string): boolean {
+  if (scheme.length === 0) return false;
+  const first = scheme.charCodeAt(0);
+  if (!((first >= 0x61 && first <= 0x7a) || (first >= 0x41 && first <= 0x5a))) return false;
+  for (let i = 1; i < scheme.length; i += 1) {
+    const code = scheme.charCodeAt(i);
+    if (
+      !(
+        (code >= 0x61 && code <= 0x7a) ||
+        (code >= 0x41 && code <= 0x5a) ||
+        (code >= 0x30 && code <= 0x39) ||
+        code === 0x2b ||
+        code === 0x2d ||
+        code === 0x2e
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** `/^(http|https)$/i` without RegExp. */
+function isHttpScheme(scheme: string): boolean {
+  return scheme.toLowerCase() === "http" || scheme.toLowerCase() === "https";
+}
+
+/** `/[\x00-\x20\x7f#]/` without RegExp. */
+function isValidPath(path: string): boolean {
+  for (let i = 0; i < path.length; i += 1) {
+    const code = path.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f || code === 0x23) return false;
+  }
+  return true;
+}
+
+/** `/^(?:\[[^\[\]]+\]|[^:[\]]+):[0-9]+$/` plus `/[\s/?#@\\]/` without RegExp. */
+function isValidConnectAuthority(authority: string): boolean {
+  const colon = authority.lastIndexOf(":");
+  if (colon < 0 || colon === authority.length - 1) return false;
+  for (let i = colon + 1; i < authority.length; i += 1) {
+    const code = authority.charCodeAt(i);
+    if (code < 0x30 || code > 0x39) return false;
+  }
+  const host = authority.slice(0, colon);
+  if (host.length === 0) return false;
+  const bracketed = host.charCodeAt(0) === 0x5b;
+  let hostStart = 0;
+  let hostEnd = host.length;
+  if (bracketed) {
+    if (host.charCodeAt(host.length - 1) !== 0x5d) return false;
+    hostStart = 1;
+    hostEnd = host.length - 1;
+    if (hostEnd === hostStart) return false;
+  }
+  for (let i = hostStart; i < hostEnd; i += 1) {
+    const code = host.charCodeAt(i);
+    if (bracketed) {
+      if (code === 0x5b || code === 0x5d) return false;
+    } else if (code === 0x3a || code === 0x5b || code === 0x5d) {
+      return false;
+    }
+    // authorityInvalid: [\s/?#@\\]
+    if (
+      isWhitespace(code) ||
+      code === 0x2f ||
+      code === 0x3f ||
+      code === 0x23 ||
+      code === 0x40 ||
+      code === 0x5c
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Matches JavaScript RegExp `\s` in non-Unicode mode. */
+function isWhitespace(code: number): boolean {
+  return (
+    (code >= 0x09 && code <= 0x0d) ||
+    code === 0x20 ||
+    code === 0xa0 ||
+    code === 0x1680 ||
+    (code >= 0x2000 && code <= 0x200a) ||
+    code === 0x2028 ||
+    code === 0x2029 ||
+    code === 0x202f ||
+    code === 0x205f ||
+    code === 0x3000 ||
+    code === 0xfeff
+  );
 }
 
 /** Rejects field-value controls and surrounding SP/HTAB in one pass. */

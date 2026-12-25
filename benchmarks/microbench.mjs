@@ -56,7 +56,12 @@ function measure(name, fn, iterations = SMALL_ITERS, rounds = ROUNDS, warmup = W
 function makeOpenState() {
   const state = new Http2ConnectionState();
   // First received frame after the preface must be a non-ACK SETTINGS frame.
-  state.receive({ type: Http2FrameType.SETTINGS, flags: 0, streamId: 0, payload: new Uint8Array(0) });
+  state.receive({
+    type: Http2FrameType.SETTINGS,
+    flags: 0,
+    streamId: 0,
+    payload: new Uint8Array(0),
+  });
   // Client opens stream 1 with END_HEADERS.
   state.receive({
     type: Http2FrameType.HEADERS,
@@ -183,7 +188,9 @@ const requestHeaders = [
   { name: "accept", value: "*/*" },
 ];
 results.push(
-  measure("HPACK roundtrip (6 request headers)", () => rtDecoder.decode(rtEncoder.encode(requestHeaders))),
+  measure("HPACK roundtrip (6 request headers)", () =>
+    rtDecoder.decode(rtEncoder.encode(requestHeaders)),
+  ),
 );
 
 // 6. Request field-section validation on the six-field benchmark request.
@@ -205,16 +212,24 @@ results.push(
 
 // 7. Raw socket.write() I/O floor.
 results.push(await measureSocket("net.Socket.write(30B)", Buffer.alloc(30), SMALL_ITERS, 2000));
-results.push(await measureSocket("net.Socket.write(64 KiB)", Buffer.alloc(64 * 1024), BIG_ITERS, 20));
+results.push(
+  await measureSocket("net.Socket.write(64 KiB)", Buffer.alloc(64 * 1024), BIG_ITERS, 20),
+);
 
 // Report.
 console.log("\n=== h2engine microbenchmark: response-path hotspot isolation ===");
-console.log(`Node ${process.version}; warmup ${fmtOps(WARMUP)} (CPU) / 1 burst (I/O); ${ROUNDS} rounds; median reported.\n`);
+console.log(
+  `Node ${process.version}; warmup ${fmtOps(WARMUP)} (CPU) / 1 burst (I/O); ${ROUNDS} rounds; median reported.\n`,
+);
 const nameWidth = Math.max(...results.map((r) => r.name.length));
-console.log(`| ${padEnd("Case", nameWidth)} | ${padStart("µs/op", 10)} | ${padStart("ops/sec", 14)} |`);
+console.log(
+  `| ${padEnd("Case", nameWidth)} | ${padStart("µs/op", 10)} | ${padStart("ops/sec", 14)} |`,
+);
 console.log(`| ${"-".repeat(nameWidth)} | ${"-".repeat(10)} | ${"-".repeat(14)} |`);
 for (const r of results) {
-  console.log(`| ${padEnd(r.name, nameWidth)} | ${padStart(r.us.toFixed(4), 10)} | ${padStart(fmtOps(r.ops), 14)} |`);
+  console.log(
+    `| ${padEnd(r.name, nameWidth)} | ${padStart(r.us.toFixed(4), 10)} | ${padStart(fmtOps(r.ops), 14)} |`,
+  );
 }
 
 console.log("\nRanking by cost (slowest first):");

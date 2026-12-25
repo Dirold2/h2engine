@@ -20,7 +20,10 @@ function waitForPort(port, timeoutMs = 10000) {
   return new Promise((resolve, reject) => {
     const attempt = () => {
       const socket = createConnection({ host: "127.0.0.1", port });
-      socket.once("connect", () => { socket.destroy(); resolve(); });
+      socket.once("connect", () => {
+        socket.destroy();
+        resolve();
+      });
       socket.once("error", () => {
         socket.destroy();
         if (Date.now() > deadline) reject(new Error(`port ${port} not ready`));
@@ -47,8 +50,12 @@ async function startServer(kind, port, bodySize) {
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
-  child.stdout.on("data", (chunk) => { output += chunk.toString(); });
-  child.stderr.on("data", (chunk) => { output += chunk.toString(); });
+  child.stdout.on("data", (chunk) => {
+    output += chunk.toString();
+  });
+  child.stderr.on("data", (chunk) => {
+    output += chunk.toString();
+  });
   const deadline = Date.now() + 10000;
   while (!output.includes(`READY ${port}`)) {
     if (Date.now() > deadline) throw new Error(`server ${kind} did not start: ${output}`);
@@ -61,9 +68,12 @@ async function startServer(kind, port, bodySize) {
 function runH2load(port, requests, clients, streams) {
   return new Promise((resolve, reject) => {
     const args = [
-      "-n", String(requests),
-      "-c", String(clients),
-      "-m", String(streams),
+      "-n",
+      String(requests),
+      "-c",
+      String(clients),
+      "-m",
+      String(streams),
       `https://127.0.0.1:${port}/`,
     ];
     const child = spawn(H2LOAD, args, { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] });
@@ -116,7 +126,9 @@ for (const workload of WORKLOADS) {
 }
 
 console.log("\n=== TLS Benchmark: h2engine vs node:http2 (h2load, ALPN h2) ===");
-console.log(`Node ${process.version}; ${execFileSync(H2LOAD, ["--version"], { encoding: "utf8" }).trim()}`);
+console.log(
+  `Node ${process.version}; ${execFileSync(H2LOAD, ["--version"], { encoding: "utf8" }).trim()}`,
+);
 console.log(`Warmup ${WARMUP} requests; ${ROUNDS} measured rounds.\n`);
 for (const result of results) {
   const rps = result.rounds.map((r) => r.rps);

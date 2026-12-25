@@ -5,8 +5,13 @@ const server = new NodeHttp2Server({
   host: process.env.HOST ?? "127.0.0.1",
   port,
   onRequest(request, connection) {
-    connection.sendResponse(request.streamId, 200,
-      request.method === "HEAD" ? new Uint8Array() : new TextEncoder().encode("Hello from h2engine!\n"));
+    connection.sendResponse(
+      request.streamId,
+      200,
+      request.method === "HEAD"
+        ? new Uint8Array()
+        : new TextEncoder().encode("Hello from h2engine!\n"),
+    );
   },
   onFrame(frame, connection) {
     console.info("[h2engine] frame", {

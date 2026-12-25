@@ -16,11 +16,13 @@ const server = new NodeHttp2Server({
   workers,
   shutdownTimeoutMs: Number(process.env.SHUTDOWN_TIMEOUT_MS ?? 3000),
   ...(process.env.LOW_LEVEL === "1"
-    ? { onRequest(request, connection) { connection.sendResponse(request.streamId, 200, body); } }
+    ? {
+        onRequest(request, connection) {
+          connection.sendResponse(request.streamId, 200, body);
+        },
+      }
     : {}),
-  ...(useTls
-    ? { tls: { key: fixture("server.key"), cert: fixture("server.crt") } }
-    : {}),
+  ...(useTls ? { tls: { key: fixture("server.key"), cert: fixture("server.crt") } } : {}),
   onConnection(connection) {
     if (process.send) {
       process.send({ cmd: "h2engine:test:connection", pid: process.pid });
@@ -57,14 +59,20 @@ try {
 if (cluster.isPrimary) {
   const tapWorker = (worker) => {
     worker.on("message", (message) => {
-      if (typeof message === "object" && message !== null && message.cmd === "h2engine:test:connection") {
+      if (
+        typeof message === "object" &&
+        message !== null &&
+        message.cmd === "h2engine:test:connection"
+      ) {
         console.log(`CONN ${message.pid}`);
       }
     });
   };
   for (const worker of Object.values(cluster.workers)) if (worker) tapWorker(worker);
   cluster.on("fork", tapWorker);
-  console.log(`PRIMARY READY ${process.pid} ${JSON.stringify(address)} workers=${server.workerCount}`);
+  console.log(
+    `PRIMARY READY ${process.pid} ${JSON.stringify(address)} workers=${server.workerCount}`,
+  );
   if (process.env.DOUBLE_LISTEN === "1") {
     try {
       await server.listen();

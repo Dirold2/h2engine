@@ -53,11 +53,14 @@ describe("NodeHttp2Server", () => {
   });
 
   it("rejects conflicting local and advertised maximum frame sizes", () => {
-    expect(() => new NodeHttp2Server({
-      port: 0,
-      maxFrameSize: 32_768,
-      settings: [{ id: Http2SettingId.MAX_FRAME_SIZE, value: 65_536 }],
-    })).toThrow(RangeError);
+    expect(
+      () =>
+        new NodeHttp2Server({
+          port: 0,
+          maxFrameSize: 32_768,
+          settings: [{ id: Http2SettingId.MAX_FRAME_SIZE, value: 65_536 }],
+        }),
+    ).toThrow(RangeError);
   });
 
   it("accepts a fragmented client preface and acknowledges SETTINGS", async () => {
@@ -139,11 +142,8 @@ describe("NodeHttp2Server", () => {
 
     const goaway = await readFrame(socket);
     expect(goaway.type).toBe(Http2FrameType.GOAWAY);
-    expect(
-      new DataView(goaway.payload.buffer, goaway.payload.byteOffset).getUint32(4),
-    ).toBe(1);
+    expect(new DataView(goaway.payload.buffer, goaway.payload.byteOffset).getUint32(4)).toBe(1);
   });
-
 
   it("sends connection-level GOAWAY for PING with a non-zero stream ID", async () => {
     const server = new NodeHttp2Server({ port: 0 });
@@ -156,12 +156,14 @@ describe("NodeHttp2Server", () => {
     socket.write(concat(HTTP2_CONNECTION_PREFACE, encodeFrame(encodeSettings())));
     await readFrame(socket);
 
-    socket.write(encodeFrame({
-      type: Http2FrameType.PING,
-      flags: 0,
-      streamId: 1,
-      payload: new Uint8Array(8),
-    }));
+    socket.write(
+      encodeFrame({
+        type: Http2FrameType.PING,
+        flags: 0,
+        streamId: 1,
+        payload: new Uint8Array(8),
+      }),
+    );
 
     const failure = await readFrame(socket);
     expect(failure.type).toBe(Http2FrameType.GOAWAY);
@@ -181,12 +183,14 @@ describe("NodeHttp2Server", () => {
     socket.write(concat(HTTP2_CONNECTION_PREFACE, encodeFrame(encodeSettings())));
     await readFrame(socket);
 
-    socket.write(encodeFrame({
-      type: Http2FrameType.SETTINGS,
-      flags: 0,
-      streamId: 1,
-      payload: new Uint8Array(0),
-    }));
+    socket.write(
+      encodeFrame({
+        type: Http2FrameType.SETTINGS,
+        flags: 0,
+        streamId: 1,
+        payload: new Uint8Array(0),
+      }),
+    );
 
     const failure = await readFrame(socket);
     expect(failure.type).toBe(Http2FrameType.GOAWAY);

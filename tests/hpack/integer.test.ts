@@ -10,11 +10,17 @@ const CASES = [
 ];
 
 describe("HPACK integer coding", () => {
-  it.each(CASES)("encodes and decodes $value with a $prefixBits-bit prefix", ({ value, prefixBits, hex }: (typeof CASES)[number]) => {
-    const encoded = encodeHpackInteger(value, prefixBits);
-    expect([...encoded].map((byte) => byte.toString(16).padStart(2, "0")).join(" ")).toBe(hex);
-    expect(decodeHpackInteger(encoded, 0, prefixBits)).toEqual({ value, offset: encoded.byteLength });
-  });
+  it.each(CASES)(
+    "encodes and decodes $value with a $prefixBits-bit prefix",
+    ({ value, prefixBits, hex }: (typeof CASES)[number]) => {
+      const encoded = encodeHpackInteger(value, prefixBits);
+      expect([...encoded].map((byte) => byte.toString(16).padStart(2, "0")).join(" ")).toBe(hex);
+      expect(decodeHpackInteger(encoded, 0, prefixBits)).toEqual({
+        value,
+        offset: encoded.byteLength,
+      });
+    },
+  );
 
   it("preserves prefix flags", () => {
     expect(encodeHpackInteger(10, 7, 0x80)).toEqual(Uint8Array.of(0x8a));
@@ -45,11 +51,7 @@ describe("HPACK integer coding", () => {
     // Seven continuation octets are followed by a terminating byte whose
     // contribution makes the decoded value exceed Number.MAX_SAFE_INTEGER.
     expect(() =>
-      decodeHpackInteger(
-        Uint8Array.of(0x1f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x20),
-        0,
-        5,
-      ),
+      decodeHpackInteger(Uint8Array.of(0x1f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x20), 0, 5),
     ).toThrow();
 
     expect(() => encodeHpackInteger(Number.MAX_SAFE_INTEGER + 1, 5)).toThrow(RangeError);

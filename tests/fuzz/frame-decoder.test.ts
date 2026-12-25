@@ -44,11 +44,13 @@ describe("frame decoder deterministic chunk-boundary stress", () => {
         encodedFrames.map((encoded) => encoded[3]),
       );
       expect(decoded.map((frame) => frame.streamId)).toEqual(
-        encodedFrames.map((encoded) =>
-          (((encoded[5]! & 0x7f) << 24) |
-            (encoded[6]! << 16) |
-            (encoded[7]! << 8) |
-            encoded[8]!) >>> 0,
+        encodedFrames.map(
+          (encoded) =>
+            (((encoded[5]! & 0x7f) << 24) |
+              (encoded[6]! << 16) |
+              (encoded[7]! << 8) |
+              encoded[8]!) >>>
+            0,
         ),
       );
     },
