@@ -78,13 +78,26 @@ export class Http2ServerRequest extends Readable {
     this.responseValue = value;
   }
 
+  /** Node-compatible stream timeout; returns the request facade. */
+  setTimeout(msecs: number, callback?: () => void): this {
+    this.res.setTimeout(msecs, callback);
+    return this;
+  }
+
+  /** Explicit request destruction releases the shared stream timeout. */
+  override destroy(error?: Error | null): this {
+    this.responseValue?.clearStreamTimeout();
+    this.responseValue?.clearTimeoutErrorReporter();
+    return super.destroy(error ?? undefined);
+  }
+
   constructor(
     request: NodeHttp2Request,
     body: Http2BodyQueue | undefined,
     connection: NodeHttp2Connection,
     frame: Http2Frame,
   ) {
-    super();
+    super({ autoDestroy: false });
     this.stream = this;
     this.session = connection;
     this.socket = connection.tcpSocket;
@@ -207,6 +220,13 @@ export class Http2ServerResponse extends Writable {
   private wakeProducer: (() => void) | undefined;
   private producerError: Error | undefined;
   private streamClosed = false;
+  private timeoutArm:
+    | { readonly generation: number; readonly timer: ReturnType<typeof setTimeout> }
+    | undefined;
+  private timeoutGeneration = 0;
+  private timeoutDuration = 0;
+  private timeoutCallback: (() => void) | undefined;
+  private timeoutReporter: ((error: Error) => void) | undefined;
   /** @internal Set by the server adapter; deleted once on terminal destroy. */
   [COMPAT_PAIR_REGISTRY]: { delete(streamId: number): boolean } | undefined;
 
@@ -215,6 +235,127 @@ export class Http2ServerResponse extends Writable {
     this.stream = request;
     this.session = connection;
     this.socket = request.socket;
+  }
+
+  /** Node-compatible response timeout. The response method intentionally returns void. */
+  setTimeout(msecs: number, callback?: () => void): void {
+    if (typeof msecs !== "number") throw new TypeError("msecs must be a number");
+    if (!Number.isFinite(msecs) || msecs < 0) {
+      throw new RangeError("msecs must be a finite non-negative number");
+    }
+    if (callback !== undefined && typeof callback !== "function") {
+      throw new TypeError("callback must be a function");
+    }
+    this.clearStreamTimeout();
+    if (msecs === 0) return;
+    if (msecs > 2_147_483_647) {
+      const requested = msecs;
+      msecs = 2_147_483_647;
+      this.emitOverflowWarning(requested);
+    }
+    this.timeoutDuration = msecs;
+    this.timeoutCallback = callback;
+    this.armStreamTimeout();
+  }
+
+  /**
+   * Emits Node's TimeoutOverflowWarning without letting a throwing `warning`
+   * listener escape as an uncaughtException. `process.emitWarning` schedules
+   * `process.emit('warning')` on nextTick, where a listener throw cannot be
+   * caught synchronously; emitting on nextTick directly keeps the same nextTick
+   * delivery timing and the default printer (which is installed first).
+   * Like `EventEmitter.emit()`, listener traversal stops at the first throwing
+   * listener, so warnings are not guaranteed to reach listeners registered after
+   * one that throws; the throw is routed to the guarded timeout error reporter.
+   */
+  private emitOverflowWarning(requested: number): void {
+    const warning = new Error(
+      `${requested} does not fit into a 32-bit signed integer.\n` +
+        `Timer duration was truncated to 2147483647.`,
+    );
+    warning.name = "TimeoutOverflowWarning";
+    Error.captureStackTrace(warning, this.setTimeout);
+    process.nextTick(() => {
+      try {
+        process.emit("warning", warning);
+      } catch (error) {
+        this.reportTimeoutError(error);
+      }
+    });
+  }
+
+  /** @internal Handles a normal HTTP/2 terminal transition without aborting Writable finish. */
+  onHttp2StreamClosed(): void {
+    this.streamClosed = true;
+    this.clearStreamTimeout();
+    this.clearTimeoutErrorReporter();
+    this[COMPAT_PAIR_REGISTRY]?.delete(this.stream.headersFrame.streamId);
+    this[COMPAT_PAIR_REGISTRY] = undefined;
+    this.wakeProducer?.();
+  }
+
+  /** @internal Refreshes the shared timeout after qualifying stream activity. */
+  refreshStreamTimeout(): void {
+    if (this.timeoutDuration > 0 && !this.streamClosed) this.armStreamTimeout();
+  }
+
+  /** @internal Idempotently releases timeout state and its server reference. */
+  clearStreamTimeout(): void {
+    this.timeoutGeneration += 1;
+    const arm = this.timeoutArm;
+    this.timeoutArm = undefined;
+    if (arm) clearTimeout(arm.timer);
+    this.timeoutDuration = 0;
+    this.timeoutCallback = undefined;
+  }
+
+  /** @internal Drops the server reporter reference during terminal teardown. */
+  clearTimeoutErrorReporter(): void {
+    this.timeoutReporter = undefined;
+  }
+
+  /** @internal Binds the server's non-throwing error reporter. */
+  setTimeoutErrorReporter(reporter: (error: Error) => void): void {
+    this.timeoutReporter = reporter;
+  }
+
+  private armStreamTimeout(): void {
+    const previous = this.timeoutArm;
+    if (previous) clearTimeout(previous.timer);
+    const generation = ++this.timeoutGeneration;
+    const timer = setTimeout(() => {
+      const current = this.timeoutArm;
+      if (!current || current.generation !== generation || this.streamClosed) return;
+      this.timeoutArm = undefined;
+      this.timeoutDuration = 0;
+      const callback = this.timeoutCallback;
+      this.timeoutCallback = undefined;
+      try {
+        if (callback) callback();
+        else this.emit("timeout");
+      } catch (error) {
+        this.reportTimeoutError(error);
+      }
+    }, this.timeoutDuration);
+    timer.unref();
+    this.timeoutArm = { generation, timer };
+  }
+
+  private reportTimeoutError(error: unknown): void {
+    const normalized = error instanceof Error ? error : new Error(String(error));
+    if (this.timeoutReporter) {
+      try {
+        this.timeoutReporter(normalized);
+        return;
+      } catch {
+        // Fall through to guarded last-resort reporting.
+      }
+    }
+    try {
+      console.error("h2engine: timeout callback error", normalized);
+    } catch {
+      // Last-resort reporting is deliberately non-recursive and best-effort.
+    }
   }
 
   setHeader(name: string, value: string | number | readonly string[]): this {
@@ -448,6 +589,9 @@ export class Http2ServerResponse extends Writable {
   }
 
   _destroy(error: Error | null, callback: (error?: Error | null) => void): void {
+    this.streamClosed = true;
+    this.clearStreamTimeout();
+    this.clearTimeoutErrorReporter();
     this[COMPAT_PAIR_REGISTRY]?.delete(this.stream.headersFrame.streamId);
     this[COMPAT_PAIR_REGISTRY] = undefined;
     callback(error);

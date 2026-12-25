@@ -174,6 +174,13 @@ export interface NodeHttp2ConnectionOptions {
   readonly onStreamOpen?: (streamId: number) => void;
   /** @ru Хук совместимого адаптера на прерывание потока. @en Compat adapter hook on stream abort. */
   readonly onStreamAbort?: (streamId: number, error: Error) => void;
+  /** @internal Compat lifecycle hook; not a public server option. */
+  readonly onCompatStreamClose?: (
+    streamId: number,
+    reason: "reset" | "end-stream" | "connection",
+  ) => void;
+  /** @internal Compat activity hook; not a public server option. */
+  readonly onCompatStreamActivity?: (streamId: number) => void;
   /** @ru Хук нулевого копирования для тела запроса; очередь становится владельцем фрагмента. @en Zero-copy request body hook; must enqueue the borrowed chunk. */
   readonly onRequestBodyChunk?: (
     streamId: number,
@@ -293,6 +300,8 @@ export class NodeHttp2Connection extends EventEmitter<NodeHttp2ConnectionEventMa
       localSettings: options.settings,
       localSettingsOutstanding: true,
       maxClosedStreams: options.maxClosedStreams,
+      onStreamClose: options.onCompatStreamClose,
+      onStreamActivity: options.onCompatStreamActivity,
     });
 
     socket.on("data", (chunk: Buffer) => this.handleData(chunk));

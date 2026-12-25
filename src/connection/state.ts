@@ -41,6 +41,13 @@ export interface Http2ConnectionStateOptions {
    * is permitted by RFC 9113 Section 5.1.
    */
   readonly maxClosedStreams?: number;
+  /** @internal Final stream-state transition notification. */
+  readonly onStreamClose?: (
+    streamId: number,
+    reason: "reset" | "end-stream" | "connection",
+  ) => void;
+  /** @internal Validated inbound DATA / outbound HEADERS or DATA activity. */
+  readonly onStreamActivity?: (streamId: number) => void;
 }
 
 interface MutableStream {
@@ -93,7 +100,7 @@ export class Http2ConnectionState {
   private draining = false;
   private closed = false;
 
-  constructor(options: Http2ConnectionStateOptions = {}) {
+  constructor(private readonly options: Http2ConnectionStateOptions = {}) {
     if (
       options.maxClosedStreams !== undefined &&
       (!Number.isSafeInteger(options.maxClosedStreams) || options.maxClosedStreams < 0)
@@ -319,6 +326,7 @@ export class Http2ConnectionState {
         if ((frame.flags & END_HEADERS_FLAG) === 0) {
           this.sentContinuationStreamId = frame.streamId;
         }
+        this.options.onStreamActivity?.(frame.streamId);
         if ((frame.flags & END_STREAM_FLAG) !== 0) this.closeLocalSide(stream);
         return;
       }
@@ -353,6 +361,7 @@ export class Http2ConnectionState {
         }
         this.sendConnectionWindow -= frame.payload.byteLength;
         stream.sendWindow -= frame.payload.byteLength;
+        this.options.onStreamActivity?.(frame.streamId);
         if ((frame.flags & END_STREAM_FLAG) !== 0) this.closeLocalSide(stream);
         return;
       }
@@ -434,7 +443,11 @@ export class Http2ConnectionState {
   markClosed(): void {
     this.closed = true;
     this.draining = true;
-    for (const stream of this.streams.values()) stream.state = "closed";
+    for (const stream of this.streams.values()) {
+      if (stream.state === "closed") continue;
+      stream.state = "closed";
+      this.options.onStreamClose?.(stream.id, "connection");
+    }
     this.activeStreamCountValue = 0;
   }
 
@@ -804,6 +817,7 @@ export class Http2ConnectionState {
     }
 
     stream.receivedDataBytes += dataLength;
+    this.options.onStreamActivity?.(frame.streamId);
     if ((frame.flags & END_STREAM_FLAG) !== 0) this.closeRemoteSide(stream);
   }
 
@@ -813,6 +827,7 @@ export class Http2ConnectionState {
     stream.closedByReset = true;
     this.activeStreamCountValue -= 1;
     this.trackClosedStream(stream);
+    this.options.onStreamClose?.(stream.id, "reset");
   }
 
   private closeRemoteSide(stream: MutableStream): void {
@@ -822,6 +837,7 @@ export class Http2ConnectionState {
     if (closesStream) {
       this.activeStreamCountValue -= 1;
       this.trackClosedStream(stream);
+      this.options.onStreamClose?.(stream.id, "end-stream");
     }
   }
 
@@ -832,6 +848,7 @@ export class Http2ConnectionState {
     if (closesStream) {
       this.activeStreamCountValue -= 1;
       this.trackClosedStream(stream);
+      this.options.onStreamClose?.(stream.id, "end-stream");
     }
   }
 

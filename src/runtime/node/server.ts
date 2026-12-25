@@ -409,7 +409,19 @@ export class NodeHttp2Server extends EventEmitter<NodeHttp2ServerEventMap> {
       name: T,
       ...values: NodeHttp2ServerEventMap[T]
     ) => boolean;
-    emit(event, ...args);
+    if (event !== "error") {
+      emit(event, ...args);
+      return;
+    }
+    try {
+      emit(event, ...args);
+    } catch (error) {
+      try {
+        console.error("h2engine: error listener threw while reporting an error", error);
+      } catch {
+        // Last-resort reporting is deliberately non-recursive and best-effort.
+      }
+    }
   }
 
   private reportError(error: Error): void {
@@ -463,6 +475,7 @@ export class NodeHttp2Server extends EventEmitter<NodeHttp2ServerEventMap> {
               frame,
             );
             const res = new Http2ServerResponse(req, current);
+            res.setTimeoutErrorReporter((error) => this.reportError(error));
             const pairs = compatStreams!;
             req.res = res;
             pairs.set(request.streamId, res);
@@ -475,6 +488,18 @@ export class NodeHttp2Server extends EventEmitter<NodeHttp2ServerEventMap> {
           }
         : this.options.onRequestStream,
 
+      onCompatStreamClose: compat
+        ? (streamId, reason) => {
+            const response = compatStreams!.get(streamId);
+            if (!response) return;
+            if (reason === "end-stream") response.onHttp2StreamClosed();
+            else response.destroy();
+            compatStreams!.delete(streamId);
+          }
+        : undefined,
+      onCompatStreamActivity: compat
+        ? (streamId) => compatStreams!.get(streamId)?.refreshStreamTimeout()
+        : undefined,
       onStreamAbort: compat
         ? (streamId) => {
             const pairs = compatStreams!;

@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.1.3
+
+### Added
+
+- **Node compat stream timeouts (F-02C)**: `Http2ServerRequest.setTimeout()` returns the
+  request facade; `Http2ServerResponse.setTimeout()` returns `undefined`. Both share one
+  per-stream timer, support callback replacement, one-shot firing, `unref()`, zero-to-clear,
+  overflow clamping with `TimeoutOverflowWarning`, and error reporting through the server.
+- **Final stream lifecycle notification**: the protocol state now reports exactly one
+  internal close notification for reset, final END_STREAM closure, and connection teardown.
+  Compat timeout cleanup follows the final state transition rather than END_STREAM submission
+  or Writable `finish` alone. Closed tombstones do not emit notifications.
+- **Error-listener isolation**: an exception thrown by a server `error` listener is caught;
+  a guarded, non-recursive `console.error` is the final best-effort fallback.
+- **Regression coverage**: timeout API return contracts, callback firing, validation,
+  zero-to-clear behavior, exact overflow warning text, throwing `warning` listener order,
+  and guarded fallback after `destroy()` cleared the error reporter.
+
+### Compatibility notes
+
+- Timeout callback replacement is intentional; repeated `setTimeout()` calls replace the
+  previous callback rather than accumulating callbacks as Node currently does.
+- Timeout activity refreshes on validated inbound DATA and outbound HEADERS/DATA. HEADERS
+  received as trailers, PING, SETTINGS, and WINDOW_UPDATE do not refresh the stream timer.
+- Timeout callbacks are disarmed before invocation. Exceptions are reported through the
+  server error reporter rather than escaping as `uncaughtException`; if teardown already
+  cleared the reporter, a guarded `console.error` fallback is used. Timeout overflow
+  emits Node's exact `TimeoutOverflowWarning` message and isolates throwing `warning`
+  listeners (like `EventEmitter.emit()`, traversal stops at the first throwing listener,
+  so later listeners are not guaranteed delivery); `undefined` `msecs` throws `TypeError`
+  as in Node.
+
 ## 0.1.2
 
 ### Fixed
@@ -60,12 +92,13 @@
   rather than a Node `Http2Stream` proxy (`connection === socket` holds on both APIs);
   `rawTrailers` groups duplicate trailer names by key rather than preserving wire
   interleaving across other fields.
-- Not implemented: `req.setTimeout()` / `res.setTimeout()`, informational 1xx responses,
-  server push, extended CONNECT, and native Bun/Deno adapters (Bun/Deno run the Node
-  adapter through their Node compatibility layers).
+- Not implemented: informational 1xx responses, server push, extended CONNECT, and native
+  Bun/Deno adapters (Bun/Deno run the Node adapter through their Node compatibility layers).
 
 ### Validation
 
-- `npm test`: 460/460 passed (35 files).
+- `npm test`: 466/466 passed (35 files).
 - `npm run typecheck`, `npm run lint`, `npm run build`: passed.
 - `h2spec -h 127.0.0.1 -p 8080 http2 hpack generic`: 145/145 passed, 0 skipped, 0 failed.
+- `npm run format:check`: pre-existing failure in `src/connection/request-headers.ts`
+  (unrelated to this release).
